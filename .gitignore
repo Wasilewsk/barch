@@ -1,0 +1,16 @@
+# Build output
+work/
+out/
+
+# The copy of the installer and the store that build-iso.sh puts in the profile
+iso/airootfs/usr/share/barch/
+
+# The other barch repositories, checked out here while you work on them.
+# They are repositories of their own, not part of this one.
+store/
+packaging/
+repo/
+
+# Python
+__pycache__/
+*.pyc

@@ -1,0 +1,168 @@
+# barch
+
+[![Check](https://github.com/Wasilewsk/barch/actions/workflows/check.yml/badge.svg)](https://github.com/Wasilewsk/barch/actions/workflows/check.yml)
+[![ISO](https://github.com/Wasilewsk/barch/actions/workflows/iso.yml/badge.svg)](https://github.com/Wasilewsk/barch/actions/workflows/iso.yml)
+
+barch is an Arch-based Linux distribution for blind and low-vision people.
+
+barch starts from one idea: **everything is a choice**. The installer asks for
+each part of the system and installs only the parts you choose. No part is
+forced on you.
+
+## The repositories
+
+| Repository | What it holds |
+| --- | --- |
+| [barch](https://github.com/Wasilewsk/barch) | This repository: the live ISO, the graphical installer and the install engine. |
+| [barch-store](https://github.com/Wasilewsk/barch-store) | The software store and its catalogue of package lists and scripts. |
+| [barch-packages](https://github.com/Wasilewsk/barch-packages) | The PKGBUILDs of the barch packages. |
+| [barch-repo](https://github.com/Wasilewsk/barch-repo) | The pacman repository. GitHub Actions builds the packages and publishes the database. |
+
+## What you choose in the installer
+
+| Choice | Values | What it does |
+| --- | --- | --- |
+| Desktop | `gnome`, `mate`, `none` | Installs the desktop, its display manager and its screen reader support. `none` installs a text console only. |
+| Screen reader | `orca`, `linda`, `none` | Orca speaks at once. Linda needs Nix, which the installer adds, and builds on first start (about 20 minutes, several GB). |
+| AUR | `yes`, `no` | Installs `yay`, which installs packages from the Arch User Repository (AUR). |
+| TeamTalk | `yes`, `no` | Installs the TeamTalk client from the AUR. This choice also turns AUR on. |
+| Store | `yes`, `no` | Installs `barch-store`, the software store that installs or runs scripts from the store repository. |
+| Disk, user, password | free text | Target disk, host name, user name, password, time zone. |
+
+Some programs are bundled with every barch system. They are not choices: a
+browser, sound, a text editor, archive tools and a terminal are in
+`installer/packages/bundled.txt`.
+
+## Layout
+
+```
+README.md                     this file
+build-iso.sh                  builds the live ISO with mkarchiso
+iso/                          archiso profile: the live system with the installer
+  profiledef.sh
+  packages.x86_64             packages of the live system
+  pacman.conf                 pacman configuration of the live system
+  airootfs/                   files of the live system: autostart, mkinitcpio
+installer/
+  barch-installer.py          graphical installer (GTK 4)
+  barch-install               install engine (bash), reads a plan file
+  plan.example                example plan file
+  packages/*.txt              package lists, one package per line
+```
+
+`store/`, `packaging/` and `repo/` are repositories of their own. They are
+ignored here. `build-iso.sh` fetches the store when it is not there.
+
+## How the installer works
+
+The graphical installer asks the questions above and writes a plan file. It
+then runs `barch-install --plan <file>` and shows the output as text, so a
+screen reader reads every line.
+
+`barch-install` needs no GUI and no answers. You can also use it directly:
+
+```sh
+sudo barch-install --plan /tmp/barch-plan.txt
+```
+
+To check a plan without touching a disk:
+
+```sh
+bash installer/barch-install --check --plan installer/plan.example
+```
+
+The plan holds these values:
+
+```
+BARCH_DISK=/dev/vda           target disk, everything on it is erased
+BARCH_CONFIRM_ERASE=yes       the installer refuses to erase without this
+BARCH_FIRMWARE=auto           auto, uefi or bios
+BARCH_HOSTNAME=barch
+BARCH_TIMEZONE=UTC
+BARCH_USER=user
+BARCH_USER_PASSWORD=secret    write the plan with mode 600
+BARCH_DESKTOP=mate            gnome, mate or none
+BARCH_SCREENREADER=orca       orca, linda or none
+BARCH_AUR=no
+BARCH_TEAMTALK=no
+BARCH_STORE=no
+```
+
+## Build the live ISO
+
+On your own machine, on Arch Linux, as root:
+
+```sh
+sudo pacman -S archiso
+sudo ./build-iso.sh
+```
+
+Or let GitHub build it. Run the **ISO** workflow from the Actions tab, or push
+a tag. A tag also makes a release with the ISO in it:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow uses a privileged `archlinux` container, because mkarchiso mounts
+the new system and needs the loop devices. Each run takes about 20 minutes.
+
+The live system starts MATE, starts Orca, says a welcome, and opens the
+installer full screen.
+
+I have not built this ISO here. It was written on Windows, where archiso does
+not run. `bash -n`, `shellcheck` and `py_compile` pass. Build it and read the
+output.
+
+## Install barch packages
+
+`barch-packages` holds two packages: `barch-installer` and `barch-store`.
+GitHub Actions builds them into the `barch-repo` repository. Add it to a barch
+system, or to any Arch system:
+
+```
+[barch]
+SigLevel = Optional TrustAll
+Server = https://wasilewsk.github.io/barch-repo/x86_64
+```
+
+Then:
+
+```sh
+sudo pacman -Sy barch-installer barch-store
+```
+
+The `barch-repo` workflow runs on every push, and every week, so a package
+change reaches the repository within a week, or at once with a manual run.
+
+## Linda
+
+Linda is a screen reader for Linux. It needs Nix and PipeWire, and it builds
+on first start. On a Wayland session it also needs the `linda-keyd` helper,
+which the installer gets from Linda's releases. The installer writes an
+autostart entry for Linda in the new user's session.
+
+Project: <https://github.com/Mudb0y/linda>
+
+## The store
+
+The store lives in its own repository: <https://github.com/Wasilewsk/barch-store>.
+Set another repository URL with `BARCH_STORE_REPO`. With no network, the store
+uses the copy in `/usr/share/barch-store`.
+
+```
+barch-store list             show every item
+barch-store info ID          show one item
+barch-store install ID       install packages, or run a script
+barch-store run ID           print the script, ask, then run it
+barch-store update           fetch the catalogue from the repository
+```
+
+An item is a package list or a script. A script is shown before it runs.
+Nothing runs without a yes.
+
+## Licences
+
+barch is free software, under the GNU General Public License, version 3 or
+later. Linda is GPL-2.0-or-later. Arch packages keep their own licences.

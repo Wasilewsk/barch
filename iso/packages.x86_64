@@ -1,0 +1,43 @@
+# Packages of the live system. The live system must run the graphical
+# installer with a screen reader, and it must be able to install a system.
+
+# Live basics
+base
+linux
+linux-firmware
+mkinitcpio
+mkinitcpio-archiso
+squashfs-tools
+arch-install-scripts
+syslinux
+grub
+efibootmgr
+gptfdisk
+dosfstools
+e2fsprogs
+networkmanager
+nm-connection-editor
+git
+nano
+less
+
+# The installer's desktop: MATE on X11, which speaks with Orca
+mate
+mate-extra
+lightdm
+lightdm-gtk-greeter
+xorg-server
+xorg-xinit
+orca
+speech-dispatcher
+espeak-ng
+pipewire
+pipewire-pulse
+wireplumber
+alsa-utils
+pavucontrol
+
+# The installer itself
+gtk4
+python
+python-gobject

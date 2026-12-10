@@ -1,0 +1,6 @@
+# The MATE choice. MATE is an X11 desktop, which suits Linda best.
+mate
+mate-extra
+lightdm
+lightdm-gtk-greeter
+orca

@@ -1,0 +1,69 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          git ls-files '*.sh' 'installer/barch-install' 'iso/airootfs/usr/local/bin/barch-installer' > /tmp/shell-files
+          while read -r file; do
+            echo "bash -n $file"
+            bash -n "$file"
+          done < /tmp/shell-files
+
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          while read -r file; do
+            echo "shellcheck $file"
+            shellcheck --severity=error --external-sources "$file"
+          done < /tmp/shell-files
+
+      - name: Python
+        run: |
+          python3 -m py_compile installer/barch-installer.py
+          find . -name __pycache__ -prune -exec rm -rf {} +
+
+      - name: Engine accepts the example plan
+        run: bash installer/barch-install --check --plan installer/plan.example
+
+      - name: Engine refuses a plan with an unknown desktop
+        run: |
+          sed 's/^BARCH_DESKTOP=mate/BARCH_DESKTOP=kde/' installer/plan.example > /tmp/bad-plan
+          if bash installer/barch-install --check --plan /tmp/bad-plan; then
+            echo "::error::the engine accepted an unknown desktop"
+            exit 1
+          fi
+
+      - name: Engine refuses a plan that does not confirm the erase
+        run: |
+          sed 's/^BARCH_CONFIRM_ERASE=yes/BARCH_CONFIRM_ERASE=no/' installer/plan.example > /tmp/no-erase
+          if sudo bash installer/barch-install --plan /tmp/no-erase; then
+            echo "::error::the engine started without a confirmed erase"
+            exit 1
+          fi
+
+      - name: Package lists are not empty
+        run: |
+          for list in installer/packages/*.txt; do
+            count=$(grep -cvE '^\s*(#|$)' "$list")
+            echo "$list: $count packages"
+            test "$count" -gt 0
+          done
+
+      - name: The ISO profile has the files archiso needs
+        run: |
+          for file in iso/profiledef.sh iso/packages.x86_64 iso/pacman.conf \
+                      iso/airootfs/etc/mkinitcpio.conf iso/airootfs/etc/mkinitcpio.d/linux.preset; do
+            test -f "$file" || { echo "::error::missing $file"; exit 1; }
+          done

@@ -1,0 +1,14 @@
+# Programs that come with every barch system. Not choices: they are what
+# makes the system usable out of the box. The browser, sound, and tools.
+firefox
+pipewire
+pipewire-pulse
+wireplumber
+pavucontrol
+espeak-ng
+speech-dispatcher
+alsa-utils
+unzip
+7zip
+less
+htop

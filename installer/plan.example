@@ -1,0 +1,14 @@
+# barch install plan. barch-install reads this file.
+# Write it with mode 600: it holds the user password.
+BARCH_DISK=/dev/vda
+BARCH_CONFIRM_ERASE=yes
+BARCH_FIRMWARE=auto
+BARCH_HOSTNAME=barch
+BARCH_TIMEZONE=UTC
+BARCH_USER=user
+BARCH_USER_PASSWORD=change-me
+BARCH_DESKTOP=mate
+BARCH_SCREENREADER=orca
+BARCH_AUR=no
+BARCH_TEAMTALK=no
+BARCH_STORE=no

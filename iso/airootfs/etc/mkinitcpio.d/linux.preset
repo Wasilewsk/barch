@@ -1,0 +1,14 @@
+# shellcheck disable=SC2034
+# mkinitcpio preset of the barch live system. archiso uses the archiso and
+# archiso_loop_mnt presets to build the initramfs that finds the squashfs.
+
+ALL_config="/etc/mkinitcpio.conf"
+ALL_kver="/boot/vmlinuz-linux"
+ALL_kerneldest="/boot"
+
+PRESETS=('archiso' 'archiso_loop_mnt')
+
+archiso_image="/boot/initramfs-linux.img"
+
+archiso_loop_mnt_config="/etc/mkinitcpio.conf"
+archiso_loop_mnt_image="/boot/initramfs-linux.img"

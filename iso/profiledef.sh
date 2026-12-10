@@ -1,0 +1,28 @@
+# Profile of the barch live system. archiso reads this file.
+# The live system carries the installer; it is not the installed system.
+
+iso_name="barch"
+iso_label="BARCH_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_publisher="barch <https://github.com/barch>"
+iso_application="barch live system and installer"
+iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+install_dir="arch"
+buildmodes=('iso')
+bootmodes=('bios.syslinux.mbr' 'bios.syslinux.eltorito'
+           'uefi-x64.systemd-boot.esp' 'uefi-x64.systemd-boot.eltorito')
+arch="x86_64"
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
+file_permissions=(
+  ["/etc/shadow"]="0:0:400"
+  ["/etc/gshadow"]="0:0:400"
+  ["/root"]="0:0:750"
+  ["/root/customize_airootfs.sh"]="0:0:755"
+  ["/root/.automated_script.sh"]="0:0:755"
+  ["/usr/local/bin/barch-installer"]="0:0:755"
+  ["/usr/share/barch/installer/barch-install"]="0:0:755"
+  ["/usr/share/barch/installer/barch-installer.py"]="0:0:755"
+  ["/usr/share/barch/store/barch-store.py"]="0:0:755"
+  ["/usr/share/barch/store/scripts"]="0:0:755"
+)

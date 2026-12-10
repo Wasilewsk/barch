@@ -1,0 +1,15 @@
+# Packages on every barch system, in the order pacstrap installs them.
+base
+linux
+linux-firmware
+sof-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+sudo
+networkmanager
+grub
+efibootmgr
+dosfstools
+e2fsprogs
+nano

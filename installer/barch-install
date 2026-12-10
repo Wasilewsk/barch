@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# barch-install - the install engine of barch.
+#
+# It reads a plan file and installs barch on one disk. It installs only what
+# the plan asks for. It asks no questions: the plan is the answer.
+#
+#   barch-install --plan FILE
+#   barch-install --check --plan FILE    validate the plan, touch nothing
+#
+# The plan holds the values listed in README.md.
+set -Eeuo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# The package lists and the store live here, or in /usr/share/barch on the
+# live system.
+SHARE=/usr/share/barch
+[ -d "$SHARE/packages" ] || SHARE=$HERE
+
+PLAN=""
+CHECK=0
+
+usage() {
+    printf 'usage: %s [--check] --plan FILE\n' "${0##*/}"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --plan) PLAN=${2:?--plan needs a file}; shift 2 ;;
+        --check) CHECK=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'barch-install: unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+say() { printf '\n[barch] %s\n' "$*"; }
+die() { printf '\n[barch] error: %s\n' "$*" >&2; exit 1; }
+
+# --- plan ------------------------------------------------------------------
+
+[ -n "$PLAN" ] || die "no plan file. Use --plan FILE."
+[ -r "$PLAN" ] || die "cannot read the plan file: $PLAN"
+
+# shellcheck disable=SC1090
+. "$PLAN"
+
+: "${BARCH_DISK:?the plan has no BARCH_DISK}"
+BARCH_FIRMWARE=${BARCH_FIRMWARE:-auto}
+BARCH_HOSTNAME=${BARCH_HOSTNAME:-barch}
+BARCH_TIMEZONE=${BARCH_TIMEZONE:-UTC}
+BARCH_USER=${BARCH_USER:-user}
+BARCH_DESKTOP=${BARCH_DESKTOP:-none}
+BARCH_SCREENREADER=${BARCH_SCREENREADER:-none}
+BARCH_AUR=${BARCH_AUR:-no}
+BARCH_TEAMTALK=${BARCH_TEAMTALK:-no}
+BARCH_STORE=${BARCH_STORE:-no}
+BARCH_CONFIRM_ERASE=${BARCH_CONFIRM_ERASE:-no}
+
+[[ $BARCH_DISK =~ ^/dev/[a-zA-Z0-9/]+$ ]] || die "BARCH_DISK is not a disk path: $BARCH_DISK"
+[[ $BARCH_HOSTNAME =~ ^[a-zA-Z0-9-]{1,63}$ ]] || die "BARCH_HOSTNAME is not valid: $BARCH_HOSTNAME"
+[[ $BARCH_TIMEZONE =~ ^[a-zA-Z0-9/_+-]+$ ]] || die "BARCH_TIMEZONE is not valid: $BARCH_TIMEZONE"
+[[ $BARCH_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "BARCH_USER is not a valid user name: $BARCH_USER"
+[ -n "${BARCH_USER_PASSWORD:-}" ] || die "the plan has no BARCH_USER_PASSWORD"
+
+case "$BARCH_DESKTOP" in gnome|mate|none) ;; *) die "BARCH_DESKTOP must be gnome, mate or none" ;; esac
+case "$BARCH_SCREENREADER" in orca|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, linda or none" ;; esac
+case "$BARCH_FIRMWARE" in auto|uefi|bios) ;; *) die "BARCH_FIRMWARE must be auto, uefi or bios" ;; esac
+for v in BARCH_AUR BARCH_TEAMTALK BARCH_STORE BARCH_CONFIRM_ERASE; do
+    case "${!v}" in yes|no) ;; *) die "$v must be yes or no" ;; esac
+done
+
+# TeamTalk comes from the AUR, so it needs yay.
+if [ "$BARCH_TEAMTALK" = yes ] && [ "$BARCH_AUR" = no ]; then
+    say "TeamTalk needs the AUR. AUR is switched on."
+    BARCH_AUR=yes
+fi
+
+if [ "$BARCH_FIRMWARE" = auto ]; then
+    if [ -d /sys/firmware/efi ]; then BARCH_FIRMWARE=uefi; else BARCH_FIRMWARE=bios; fi
+fi
+
+# --- helpers ---------------------------------------------------------------
+
+part() {
+    # part /dev/sda 2 -> /dev/sda2 ; part /dev/nvme0n1 2 -> /dev/nvme0n1p2
+    local disk=$1 num=$2
+    if [[ $disk =~ [0-9]$ ]]; then printf '%sp%s\n' "$disk" "$num"; else printf '%s%s\n' "$disk" "$num"; fi
+}
+
+packages_of() {
+    # packages_of file -> the package names, one per line, without comments
+    local file=$SHARE/packages/$1
+    [ -r "$file" ] || die "missing package list: $file"
+    sed -e 's/#.*//' -e '/^[[:space:]]*$/d' -e 's/[[:space:]]*$//' "$file"
+}
+
+# --- the plan, as barch-install reads it -----------------------------------
+
+DESKTOP_LIST=""
+case "$BARCH_DESKTOP" in
+    gnome) DESKTOP_LIST=desktop-gnome.txt ;;
+    mate) DESKTOP_LIST=desktop-mate.txt ;;
+    none) DESKTOP_LIST="" ;;
+esac
+
+say "Plan:"
+printf '  disk          %s (%s)\n' "$BARCH_DISK" "$BARCH_FIRMWARE"
+printf '  host name     %s\n' "$BARCH_HOSTNAME"
+printf '  time zone     %s\n' "$BARCH_TIMEZONE"
+printf '  user          %s\n' "$BARCH_USER"
+printf '  desktop       %s\n' "$BARCH_DESKTOP"
+printf '  screen reader %s\n' "$BARCH_SCREENREADER"
+printf '  AUR (yay)     %s\n' "$BARCH_AUR"
+printf '  TeamTalk      %s\n' "$BARCH_TEAMTALK"
+printf '  store         %s\n' "$BARCH_STORE"
+PKG_LIST=$(
+    packages_of base.txt
+    packages_of bundled.txt
+    if [ -n "$DESKTOP_LIST" ]; then packages_of "$DESKTOP_LIST"; fi
+)
+printf '  packages      %s packages\n' "$(printf '%s\n' "$PKG_LIST" | wc -l | tr -d ' ')"
+
+if [ "$CHECK" = 1 ]; then
+    say "The plan is valid. Nothing was changed."
+    exit 0
+fi
+
+# --- preflight -------------------------------------------------------------
+
+[ "$(id -u)" -eq 0 ] || die "barch-install must run as root."
+[ "$BARCH_CONFIRM_ERASE" = yes ] || die "the plan does not confirm the erase of $BARCH_DISK. Set BARCH_CONFIRM_ERASE=yes."
+[ -b "$BARCH_DISK" ] || die "not a block device: $BARCH_DISK"
+command -v pacstrap >/dev/null || die "pacstrap is not there. Run this from the barch live system."
+command -v sgdisk >/dev/null || die "sgdisk is not there. Install gptfdisk."
+
+if lsblk -no MOUNTPOINT "$BARCH_DISK" | grep -qv '^$'; then
+    die "$BARCH_DISK has mounted partitions. Unmount them first."
+fi
+
+# --- disk ------------------------------------------------------------------
+
+say "Erasing $BARCH_DISK."
+umount -R /mnt 2>/dev/null || true
+swapoff -a 2>/dev/null || true
+wipefs -a "$BARCH_DISK"
+sgdisk --zap-all "$BARCH_DISK"
+
+if [ "$BARCH_FIRMWARE" = uefi ]; then
+    ESP=$(part "$BARCH_DISK" 1)
+    ROOT=$(part "$BARCH_DISK" 2)
+    sgdisk -n 1:0:+512M -t 1:ef00 -c 1:BARCHESP "$BARCH_DISK"
+    sgdisk -n 2:0:0 -t 2:8300 -c 2:barch "$BARCH_DISK"
+    partprobe "$BARCH_DISK" 2>/dev/null || true
+    udevadm settle
+    mkfs.fat -F 32 -n BARCHESP "$ESP"
+    mkfs.ext4 -F -L barch "$ROOT"
+    mount "$ROOT" /mnt
+    mkdir -p /mnt/boot
+    mount "$ESP" /mnt/boot
+else
+    ROOT=$(part "$BARCH_DISK" 1)
+    sgdisk -n 1:0:+1M -t 1:ef02 -c 1:barchboot "$BARCH_DISK"
+    sgdisk -n 2:0:0 -t 2:8300 -c 2:barch "$BARCH_DISK"
+    partprobe "$BARCH_DISK" 2>/dev/null || true
+    udevadm settle
+    mkfs.ext4 -F -L barch "$ROOT"
+    mount "$ROOT" /mnt
+fi
+
+ROOT_UUID=$(blkid -s UUID -o value "$ROOT")
+
+# --- base system -----------------------------------------------------------
+
+say "Installing the base system. This takes a while."
+mapfile -t PKGS < <(
+    packages_of base.txt
+    packages_of bundled.txt
+    if [ -n "$DESKTOP_LIST" ]; then packages_of "$DESKTOP_LIST"; fi
+)
+pacstrap -K /mnt "${PKGS[@]}"
+
+genfstab -U /mnt >> /mnt/etc/fstab
+
+# The store and the install engine go into the new system.
+mkdir -p /mnt/usr/share/barch
+cp -r "$SHARE/packages" /mnt/usr/share/barch/
+if [ -d "$SHARE/../store" ]; then
+    cp -r "$SHARE/../store" /mnt/usr/share/barch-store
+fi
+
+# --- inside the new system -------------------------------------------------
+
+say "Setting up the new system."
+cat > /mnt/root/barch-setup.sh <<CHROOT
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ln -sf /usr/share/zoneinfo/$BARCH_TIMEZONE /etc/localtime
+hwclock --systohc
+
+sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+locale-gen
+echo 'LANG=en_US.UTF-8' > /etc/locale.conf
+
+echo '$BARCH_HOSTNAME' > /etc/hostname
+printf '127.0.1.1\t%s.localdomain\t%s\n' '$BARCH_HOSTNAME' '$BARCH_HOSTNAME' >> /etc/hosts
+
+useradd -m -G wheel -s /bin/bash '$BARCH_USER'
+echo '$BARCH_USER:$BARCH_USER_PASSWORD' | chpasswd
+passwd -l root
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-wheel
+chmod 440 /etc/sudoers.d/10-wheel
+
+systemctl enable NetworkManager
+systemctl enable fstrim.timer
+systemctl enable systemd-timesyncd
+CHROOT
+
+case "$BARCH_DESKTOP" in
+    gnome) printf 'systemctl enable gdm\n' >> /mnt/root/barch-setup.sh ;;
+    mate) printf 'systemctl enable lightdm\n' >> /mnt/root/barch-setup.sh ;;
+esac
+
+if [ "$BARCH_SCREENREADER" = linda ]; then
+    cat >> /mnt/root/barch-setup.sh <<'CHROOT'
+# Linda runs through Nix on every distribution for now.
+pacman -S --noconfirm --needed nix at-spi2-core pipewire pipewire-pulse wireplumber
+mkdir -p /etc/nix
+grep -q experimental-features /etc/nix/nix.conf 2>/dev/null || printf 'experimental-features = nix-command flakes\n' >> /etc/nix/nix.conf
+systemctl enable nix-daemon
+CHROOT
+fi
+
+chmod 700 /mnt/root/barch-setup.sh
+arch-chroot /mnt /root/barch-setup.sh
+rm -f /mnt/root/barch-setup.sh
+
+# --- the choices that need a user, or the network --------------------------
+
+as_user() {
+    # Run a shell command in the new system as the new user.
+    arch-chroot /mnt su - "$BARCH_USER" -c "$1"
+}
+
+if [ "$BARCH_AUR" = yes ]; then
+    say "Installing yay, the AUR helper."
+    arch-chroot /mnt pacman -S --noconfirm --needed base-devel git
+    as_user 'git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin &&
+             cd /tmp/yay-bin &&
+             makepkg -si --noconfirm &&
+             rm -rf /tmp/yay-bin'
+fi
+
+if [ "$BARCH_TEAMTALK" = yes ]; then
+    say "Installing TeamTalk from the AUR."
+    as_user 'yay -S --noconfirm --needed teamtalk-client-source'
+fi
+
+if [ "$BARCH_SCREENREADER" = linda ]; then
+    say "Installing Linda. It builds now, so this is silent and slow."
+    as_user 'nix profile install github:Mudb0y/linda'
+
+    if [ "$BARCH_DESKTOP" = gnome ]; then
+        say "Installing linda-keyd, for keys in a Wayland session."
+        arch-chroot /mnt bash -c '
+            curl -fLo /tmp/linda-keyd.pkg.tar.zst \
+              https://github.com/Mudb0y/linda/releases/download/linda-keyd/linda-keyd-x86_64.pkg.tar.zst &&
+            pacman -U --noconfirm /tmp/linda-keyd.pkg.tar.zst &&
+            systemctl enable linda-keyd &&
+            rm -f /tmp/linda-keyd.pkg.tar.zst'
+    fi
+
+    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 "/mnt/home/$BARCH_USER/.config/autostart"
+    cat > "/mnt/home/$BARCH_USER/.config/autostart/linda.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Linda
+Exec=/home/$BARCH_USER/.nix-profile/bin/linda
+ENTRY
+    chown "$BARCH_USER:$BARCH_USER" "/mnt/home/$BARCH_USER/.config/autostart/linda.desktop"
+fi
+
+if [ "$BARCH_SCREENREADER" = orca ]; then
+    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 "/mnt/home/$BARCH_USER/.config/autostart"
+    printf '[Desktop Entry]\nType=Application\nName=Orca\nExec=orca --replace\n' \
+        > "/mnt/home/$BARCH_USER/.config/autostart/orca.desktop"
+    chown "$BARCH_USER:$BARCH_USER" "/mnt/home/$BARCH_USER/.config/autostart/orca.desktop"
+fi
+
+if [ "$BARCH_STORE" = yes ]; then
+    say "Installing the store."
+    mapfile -t STORE_PKGS < <(packages_of store.txt)
+    arch-chroot /mnt pacman -S --noconfirm --needed "${STORE_PKGS[@]}"
+    if [ -f /mnt/usr/share/barch-store/barch-store.py ]; then
+        install -Dm755 /mnt/usr/share/barch-store/barch-store.py /mnt/usr/bin/barch-store
+    else
+        as_user 'git clone https://github.com/barch/store /tmp/barch-store &&
+                 sudo install -Dm755 /tmp/barch-store/barch-store.py /usr/bin/barch-store &&
+                 sudo cp -r /tmp/barch-store/index.json /tmp/barch-store/scripts /usr/share/barch-store/ &&
+                 rm -rf /tmp/barch-store'
+    fi
+fi
+
+# --- boot ------------------------------------------------------------------
+
+if [ "$BARCH_FIRMWARE" = uefi ]; then
+    say "Installing systemd-boot."
+    arch-chroot /mnt bootctl install
+    cat > /mnt/boot/loader/entries/barch.conf <<ENTRY
+title   barch
+linux   /vmlinuz-linux
+initrd  /initramfs-linux.img
+options root=UUID=$ROOT_UUID rw quiet
+ENTRY
+    printf 'default barch.conf\ntimeout 3\n' > /mnt/boot/loader/loader.conf
+else
+    say "Installing GRUB."
+    arch-chroot /mnt grub-install --target=i386-pc "$BARCH_DISK"
+    arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+fi
+
+sync
+umount -R /mnt
+
+say "barch is installed on $BARCH_DISK. Remove the live medium and reboot."

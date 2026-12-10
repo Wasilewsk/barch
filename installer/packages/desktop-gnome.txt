@@ -1,0 +1,6 @@
+# The GNOME choice. GNOME 49 and later have no X11 session, so Linda needs
+# linda-keyd here. Orca works on both sessions.
+gnome
+gnome-extra
+gdm
+orca
