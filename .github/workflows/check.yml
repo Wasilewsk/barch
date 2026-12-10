@@ -64,6 +64,12 @@ jobs:
       - name: The ISO profile has the files archiso needs
         run: |
           for file in iso/profiledef.sh iso/packages.x86_64 iso/pacman.conf \
-                      iso/airootfs/etc/mkinitcpio.conf iso/airootfs/etc/mkinitcpio.d/linux.preset; do
+                      iso/airootfs/etc/mkinitcpio.conf iso/airootfs/etc/mkinitcpio.d/linux.preset \
+                      iso/syslinux/syslinux.cfg iso/efiboot/loader/loader.conf; do
             test -f "$file" || { echo "::error::missing $file"; exit 1; }
           done
+          compgen -G 'iso/efiboot/loader/entries/*.conf' > /dev/null \
+            || { echo "::error::no systemd-boot entry"; exit 1; }
+          # Every boot entry must name a kernel path that archiso fills in.
+          grep -q '%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux' iso/syslinux/syslinux.cfg \
+            || { echo "::error::syslinux.cfg has no linux line"; exit 1; }
