@@ -5,6 +5,8 @@
 
 barch is an Arch-based Linux distribution for blind and low-vision people.
 
+Download the ISO from the [latest release](https://github.com/Wasilewsk/barch/releases/latest).
+
 barch starts from one idea: **everything is a choice**. The installer asks for
 each part of the system and installs only the parts you choose. No part is
 forced on you.
