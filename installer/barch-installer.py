@@ -235,8 +235,7 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.append(body(
             "MATE is an X11 desktop, and Linda works best there. GNOME 49 and "
             "later use Wayland only, so Linda needs the linda-keyd helper "
-            "there. With no desktop you get a text console, which speaks "
-            "through the kernel's speakup when you choose a screen reader."
+            "there. With no desktop you get a text console, which Fenrir speaks."
         ))
         return outer
 
@@ -249,13 +248,15 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.append(heading("Screen reader and extra programs"))
 
         outer.append(body("Screen reader"))
-        self.sr_orca = Gtk.CheckButton(label="Orca (speaks at once)")
+        self.sr_orca = Gtk.CheckButton(label="Orca (speaks in the desktop at once)")
+        self.sr_fenrir = Gtk.CheckButton(label="Fenrir (speaks in the text console)")
         self.sr_linda = Gtk.CheckButton(label="Linda (builds now, about 20 minutes)")
         self.sr_none = Gtk.CheckButton(label="No screen reader")
+        self.sr_fenrir.set_group(self.sr_orca)
         self.sr_linda.set_group(self.sr_orca)
         self.sr_none.set_group(self.sr_orca)
         self.sr_orca.set_active(True)
-        for button in (self.sr_orca, self.sr_linda, self.sr_none):
+        for button in (self.sr_orca, self.sr_fenrir, self.sr_linda, self.sr_none):
             a11y(button, button.get_label())
             outer.append(button)
 
@@ -323,6 +324,8 @@ class MainWindow(Gtk.ApplicationWindow):
         return "none"
 
     def selected_screenreader(self):
+        if self.sr_fenrir.get_active():
+            return "fenrir"
         if self.sr_linda.get_active():
             return "linda"
         if self.sr_orca.get_active():

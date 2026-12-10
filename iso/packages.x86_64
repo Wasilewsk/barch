@@ -27,6 +27,9 @@ mate
 mate-extra
 lightdm
 lightdm-gtk-greeter
+elogind
+polkit
+accountsservice
 xorg-server
 xorg-xinit
 orca
@@ -37,6 +40,10 @@ pipewire-pulse
 wireplumber
 alsa-utils
 pavucontrol
+
+# The console screen reader, so a blind user hears the system from the
+# start, and still hears it when the desktop does not start.
+fenrir
 
 # The installer itself
 gtk4

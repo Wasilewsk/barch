@@ -25,7 +25,7 @@ forced on you.
 | Choice | Values | What it does |
 | --- | --- | --- |
 | Desktop | `gnome`, `mate`, `none` | Installs the desktop, its display manager and its screen reader support. `none` installs a text console only. |
-| Screen reader | `orca`, `linda`, `none` | Orca speaks at once. Linda needs Nix, which the installer adds, and builds on first start (about 20 minutes, several GB). |
+| Screen reader | `orca`, `fenrir`, `linda`, `none` | Orca speaks in the desktop at once. Fenrir speaks in the text console and comes from the barch repository. Linda needs Nix, which the installer adds, and builds on first start (about 20 minutes, several GB). |
 | AUR | `yes`, `no` | Installs `yay`, which installs packages from the Arch User Repository (AUR). |
 | TeamTalk | `yes`, `no` | Installs the TeamTalk client from the AUR. This choice also turns AUR on. |
 | Store | `yes`, `no` | Installs `barch-store`, the software store that installs or runs scripts from the store repository. |
@@ -84,7 +84,7 @@ BARCH_TIMEZONE=UTC
 BARCH_USER=user
 BARCH_USER_PASSWORD=secret    write the plan with mode 600
 BARCH_DESKTOP=mate            gnome, mate or none
-BARCH_SCREENREADER=orca       orca, linda or none
+BARCH_SCREENREADER=orca       orca, fenrir, linda or none
 BARCH_AUR=no
 BARCH_TEAMTALK=no
 BARCH_STORE=no
@@ -110,8 +110,9 @@ git push origin v0.1.0
 The workflow uses a privileged `archlinux` container, because mkarchiso mounts
 the new system and needs the loop devices. Each run takes about 20 minutes.
 
-The live system starts MATE, starts Orca, says a welcome, and opens the
-installer full screen.
+The live system speaks from boot. Fenrir, the console screen reader, is on
+from early boot, so a blind user hears the system before the desktop is up.
+If the desktop starts, Orca takes over and the installer opens full screen.
 
 I have not built this ISO here. It was written on Windows, where archiso does
 not run. `bash -n`, `shellcheck` and `py_compile` pass. Build it and read the
@@ -119,7 +120,8 @@ output.
 
 ## Install barch packages
 
-`barch-packages` holds two packages: `barch-installer` and `barch-store`.
+`barch-packages` holds three packages: `barch-installer`, `barch-store` and
+`fenrir`, the console screen reader.
 GitHub Actions builds them into the `barch-repo` repository. Add it to a barch
 system, or to any Arch system:
 

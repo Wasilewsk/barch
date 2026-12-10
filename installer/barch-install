@@ -63,7 +63,7 @@ BARCH_CONFIRM_ERASE=${BARCH_CONFIRM_ERASE:-no}
 [ -n "${BARCH_USER_PASSWORD:-}" ] || die "the plan has no BARCH_USER_PASSWORD"
 
 case "$BARCH_DESKTOP" in gnome|mate|none) ;; *) die "BARCH_DESKTOP must be gnome, mate or none" ;; esac
-case "$BARCH_SCREENREADER" in orca|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, linda or none" ;; esac
+case "$BARCH_SCREENREADER" in orca|fenrir|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, fenrir, linda or none" ;; esac
 case "$BARCH_FIRMWARE" in auto|uefi|bios) ;; *) die "BARCH_FIRMWARE must be auto, uefi or bios" ;; esac
 for v in BARCH_AUR BARCH_TEAMTALK BARCH_STORE BARCH_CONFIRM_ERASE; do
     case "${!v}" in yes|no) ;; *) die "$v must be yes or no" ;; esac
@@ -220,6 +220,17 @@ case "$BARCH_DESKTOP" in
     gnome) printf 'systemctl enable gdm\n' >> /mnt/root/barch-setup.sh ;;
     mate) printf 'systemctl enable lightdm\n' >> /mnt/root/barch-setup.sh ;;
 esac
+
+if [ "$BARCH_SCREENREADER" = fenrir ]; then
+    cat >> /mnt/root/barch-setup.sh <<'CHROOT'
+# Fenrir reads the text console. It comes from the barch repository.
+printf '\n[barch]\nSigLevel = Optional TrustAll\nServer = https://wasilewsk.github.io/barch-repo/x86_64\n' >> /etc/pacman.conf
+pacman -Syu --noconfirm --needed fenrir speech-dispatcher espeak-ng
+systemctl enable fenrirscreenreader
+systemctl enable speech-dispatcherd 2>/dev/null || true
+pacman -S --noconfirm --needed alsa-utils
+CHROOT
+fi
 
 if [ "$BARCH_SCREENREADER" = linda ]; then
     cat >> /mnt/root/barch-setup.sh <<'CHROOT'

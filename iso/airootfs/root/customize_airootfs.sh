@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
 # Runs inside the built live system, as root, before the ISO is written.
-# It makes the live system start the installer by itself.
+# It makes the live system speak, and start the installer by itself.
 set -Eeuo pipefail
+
+# A machine id stops systemd-firstboot from taking over the first boot with
+# a text prompt. Without it, a blind user lands on a question with no speech.
+systemd-machine-id-setup
+systemctl mask systemd-firstboot.service systemd-firstboot
+printf 'barch-live\n' > /etc/hostname
+printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 
 # Network, so the installer can reach the Arch mirrors.
 systemctl enable NetworkManager
 systemctl enable lightdm
 systemctl set-default graphical.target
+
+# A server for speech, so Orca and Fenrir both have a voice, even as root.
+systemctl enable speech-dispatcherd 2>/dev/null || true
+
+# The console screen reader. It speaks from early boot, and it keeps speaking
+# when the desktop does not start.
+systemctl enable fenrirscreenreader
 
 # The live session is the root user, with the installer on the screen.
 cat > /etc/lightdm/lightdm.conf <<'CONF'
@@ -29,7 +43,6 @@ Terminal=false
 X-GNOME-Autostart-enabled=true
 ENTRY
 
-# The screen reader speaks from the first moment, so a blind user can start.
 cat > /root/.config/autostart/orca.desktop <<'ENTRY'
 [Desktop Entry]
 Type=Application
@@ -38,18 +51,6 @@ Exec=orca --replace
 Terminal=false
 X-GNOME-Autostart-enabled=true
 ENTRY
-
-# Say what this screen is, so the first thing a user hears makes sense.
-if command -v espeak-ng >/dev/null; then
-    cat > /root/.config/autostart/barch-welcome.desktop <<'ENTRY'
-[Desktop Entry]
-Type=Application
-Name=barch welcome
-Exec=espeak-ng -s 150 "Welcome to barch. The installer is open."
-Terminal=false
-X-GNOME-Autostart-enabled=true
-ENTRY
-fi
 
 # a11y must be on for the accessibility bus, or Orca finds nothing to read.
 install -d -m 755 /etc/xdg/autostart
@@ -60,6 +61,38 @@ Name=barch accessibility
 Exec=sh -c 'gsettings set org.gnome.desktop.interface toolkit-accessibility true || true'
 Terminal=false
 ENTRY
+
+# Set the mixer to a level you can hear, before anything tries to talk.
+cat > /usr/local/bin/barch-sound <<'ENTRY'
+#!/bin/sh
+# Set the sound card for the live system. Silence of a muted card is the
+# same as no screen reader, so this runs at boot.
+alsactl init >/dev/null 2>&1 || true
+for card in /proc/asound/card*/; do
+  [ -d "$card" ] || continue
+  id=$(basename "$card" | sed 's/card//')
+  amixer -c "$id" sset Master 80% unmute >/dev/null 2>&1 || true
+  amixer -c "$id" sset Speaker 80% unmute >/dev/null 2>&1 || true
+  amixer -c "$id" sset PCM 80% unmute >/dev/null 2>&1 || true
+  amixer -c "$id" sset Headphone 80% unmute >/dev/null 2>&1 || true
+done
+speaker-test -t sine -f 440 -l 1 >/dev/null 2>&1 || true
+ENTRY
+chmod 755 /usr/local/bin/barch-sound
+
+cat > /etc/systemd/system/barch-sound.service <<'ENTRY'
+[Unit]
+Description=barch: set the sound card for speech
+After=alsa-restore.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/barch-sound
+
+[Install]
+WantedBy=multi-user.target
+ENTRY
+systemctl enable barch-sound.service
 
 # Keep the installer and the store where the GUI and the engine look for them.
 ln -sf /usr/share/barch/installer/barch-install /usr/local/bin/barch-install
