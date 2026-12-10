@@ -21,26 +21,30 @@ printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 
 # Create the system users while the image is built. Then a boot does not
 # depend on systemd-sysusers, and every unit has its user: systemd-resolve,
-# systemd-timesync, lightdm, polkitd and the rest.
+# systemd-timesync, polkitd and the rest.
 systemd-sysusers
 echo "==> accounts in the live system: $(wc -l < /etc/passwd), groups: $(wc -l < /etc/group)"
-id lightdm || true
 id polkitd || true
 id systemd-resolve || true
 id systemd-timesync || true
 
 # Network, so the installer can reach the Arch mirrors.
 systemctl enable NetworkManager
-systemctl enable lightdm
-systemctl set-default graphical.target
+
+# No display manager. LightDM shows a login screen with a password field,
+# and a blind user cannot use that screen. The Stormux live system has no
+# display manager either: it logs in on a console and starts the desktop
+# from there. barch does the same.
+systemctl set-default multi-user.target
+rm -f /etc/systemd/system/display-manager.service
 
 # Sound first, then the screen reader, the same order Stormux uses. A muted
 # sound card and no screen reader sound the same, so the mixer is unmuted
 # before anything tries to talk.
 systemctl enable barch-audio-setup.service
 
-# The console screen reader. It speaks from early boot, and it keeps speaking
-# when the desktop does not start.
+# The console screen reader on tty1. It speaks from early boot, and it keeps
+# speaking when the desktop does not start.
 systemctl enable fenrirscreenreader
 
 # The troubleshooting boot entry asks for this. It speaks with espeak-ng
@@ -51,25 +55,27 @@ systemctl enable barch-announce.service
 # of speech-dispatcher. No package enables that socket.
 systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
 
-# LightDM logs a seat in by itself only when the user is in the group
-# autologin. The Arch wiki says this, and without the group LightDM shows the
-# login screen and waits for a password that a blind user cannot type.
-getent group autologin >/dev/null || groupadd -r autologin
-gpasswd -a root autologin >/dev/null
-
-# A known password as the last way in, in case a login screen ever appears.
-# The live system has nothing to protect.
+# A known password for the consoles that do not log in by themselves, tty3
+# and up. The live system has nothing to protect.
 echo 'root:barch' | chpasswd
 
-# The live session is the root user, with the installer on the screen.
-cat > /etc/lightdm/lightdm.conf <<'CONF'
-[Seat:*]
-autologin-user=root
-autologin-user-timeout=0
-autologin-session=mate
-user-session=mate
-greeter-session=lightdm-gtk-greeter
-CONF
+# The live desktop starts on tty2, from the console login. There is no
+# password on tty2, the same way Stormux logs in.
+cat > /root/.bash_profile <<'PROFILE'
+# The live desktop runs on tty2, where the console logs in as root.
+# tty1 stays a plain console with Fenrir, so a blind user always has a voice.
+if [ "$(tty)" = "/dev/tty2" ] && [ -z "${DISPLAY:-}" ]; then
+    exec startx /root/.xinitrc
+fi
+PROFILE
+
+cat > /root/.xinitrc <<'ENTRY'
+#!/bin/sh
+# Start the MATE desktop for the live session. Orca and the installer start
+# from /root/.config/autostart.
+exec dbus-run-session -- mate-session
+ENTRY
+chmod 755 /root/.xinitrc
 
 install -d -m 755 /root/.config/autostart
 

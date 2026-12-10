@@ -22,11 +22,11 @@ nano
 less
 sudo
 
-# The installer's desktop: MATE on X11, which speaks with Orca
+# The installer's desktop: MATE on X11, which speaks with Orca. No display
+# manager: a login screen with a password field is no use to a blind user.
+# The desktop starts from the tty2 console instead, like Stormux.
 mate
 mate-extra
-lightdm
-lightdm-gtk-greeter
 polkit
 accountsservice
 xorg-server

@@ -176,13 +176,13 @@ fault usually is.
 Fenrir has `StartLimitBurst=3`. After three tries systemd stops it and leaves
 a console you can read. A boot that repeats the same text stops by itself.
 
-If a login screen appears, the desktop did not start by itself. Log in with
-the user `root` and the password `barch`. The desktop then starts, and the
-installer opens. Ctrl+Alt+F1 also gives the console, where Fenrir speaks.
+The live system has no display manager, so there is no login screen and no
+password field. The desktop starts on tty2 from a console login that needs no
+password, the same way the Stormux live system starts. tty1 stays a text
+console with Fenrir: press Ctrl+Alt+F1.
 
-LightDM skips the login screen only for a user in the group `autologin`. The
-live root account is in that group, and that is the only reason the desktop
-comes up without a word typed.
+The root password is `barch`. It works on tty3 and up, for a console that
+does not log in by itself.
 
 ### What comes from Stormux
 
@@ -196,6 +196,7 @@ live system has fewer of our own guesses:
 | `etc/sysctl.d/20-quiet-printk.conf` | Keeps the kernel quiet, instead of a `quiet` word on each boot entry |
 | `etc/vconsole.conf` | `us_alt` keymap |
 | `getty@tty1.service.d/autologin.conf` | The same agetty line Stormux uses: root on tty1, no password |
+| No display manager | The desktop starts from the tty2 console, so there is no password screen. Stormux has no display manager either |
 | `barch-audio-setup.service` | Sound setup in the order Stormux uses: start the user audio server, then unmute at 70% |
 | `fenrirscreenreader.service.d/10-barch.conf` | Fenrir waits for sound. It starts its own speech-dispatcher, so the live system needs no system speech service |
 | Masked `systemd-firstboot.service` | No text questions before the desktop |
