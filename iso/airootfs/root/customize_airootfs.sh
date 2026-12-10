@@ -21,8 +21,8 @@ for unit in systemd-resolved.service systemd-resolved-varlink.socket; do
     systemctl disable "$unit" 2>/dev/null || true
     systemctl mask "$unit" 2>/dev/null || true
 done
-rm -f /etc/resolv.conf
-printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/resolv.conf
+# /etc/resolv.conf belongs to the build machine at this point, and to
+# NetworkManager on the live system. Leave it alone.
 systemctl enable lightdm
 systemctl set-default graphical.target
 
