@@ -20,6 +20,7 @@ nm-connection-editor
 git
 nano
 less
+sudo
 
 # The installer's desktop: MATE on X11, which speaks with Orca
 mate

@@ -66,6 +66,7 @@ ln -sf /usr/share/barch/installer/barch-install /usr/local/bin/barch-install
 ln -sf /usr/share/barch/store/barch-store.py /usr/local/bin/barch-store
 
 # The installer needs no password on the live system: it is root already.
+install -d -m 750 /etc/sudoers.d
 printf 'root ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/10-live
 chmod 440 /etc/sudoers.d/10-live
 
