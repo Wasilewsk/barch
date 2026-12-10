@@ -27,7 +27,6 @@ mate
 mate-extra
 lightdm
 lightdm-gtk-greeter
-elogind
 polkit
 accountsservice
 xorg-server
