@@ -119,18 +119,64 @@ The live system speaks from boot. Fenrir, the console screen reader, is on
 from early boot, so a blind user hears the system before the desktop is up.
 If the desktop starts, Orca takes over and the installer opens full screen.
 
+### The four boot menu entries
+
+| Key | Entry | What it starts |
+| --- | --- | --- |
+| 1 | barch live system | Desktop, Orca, Fenrir, the installer |
+| 2 | barch live system with speech | The same, with `accessibility=on` |
+| 3 | text console, troubleshooting | No desktop and no Fenrir. The console speaks with `espeak-ng` alone |
+| 4 | desktop without Fenrir | The desktop, but no Fenrir |
+
+Entry 3 is the one to use when the boot repeats the same text, or when you
+want to know whether the sound card works. It adds `systemd.unit=multi-user.target`,
+`barch.nofenrir` and `barch.announce`. It speaks a sound test about 20 seconds
+after the boot, and it logs in as root on tty1 with no password.
+
 ### When the live system says nothing
 
 1. Sound. In a virtual machine, turn the sound on: Settings, Audio, Enable
    Audio, and a controller such as Intel HD Audio. A machine with no sound
    card has no speech, with no screen reader.
-2. The boot menu has a second entry, "barch live system with speech". It adds
-   `accessibility=on` and starts the text console with speech.
+2. Boot entry 3. Listen for "barch live system is up. The text console is
+   ready. Sound works." If you hear it, sound works and the fault is above
+   sound: Fenrir, speech-dispatcher or the desktop.
 3. Fenrir speaks in the text console at any time: press Ctrl+Alt+F2.
 
 Fenrir key commands: Insert (or Caps Lock) with F1 reads the screen, Insert+
 Up and Insert+Down move by line, Insert+Q quits Fenrir, Insert+F2 passes the
 next key to the program.
+
+### Check Fenrir and sound by hand
+
+Do this on boot entry 3, or on any boot after Ctrl+Alt+F2.
+
+1. Type `speaker-test -t sine -f 440 -l 1` and press Enter. You hear one
+   tone. No tone means the fault is in sound, not in a screen reader.
+2. Type `systemctl --no-pager status speech-dispatcherd`. Read the line that
+   starts with `Active:`. `active (running)` is good.
+3. Type `systemctl --no-pager status fenrirscreenreader`. Read the same line.
+4. Type `systemctl --no-pager --failed`. It lists the units that failed.
+5. Type `journalctl -b -p err --no-pager | tail -40` to see the errors of
+   this boot.
+6. Type `barch-say "test"`. This is `espeak-ng` alone, without
+   speech-dispatcher. If you hear it, the sound card and `espeak-ng` work.
+
+To send the log back, type:
+
+```sh
+journalctl -b --no-pager > /root/barch-boot.log
+systemctl --no-pager --failed >> /root/barch-boot.log
+```
+
+Then read that file with a phone camera and OCR, or with help. The file is
+long, so `tail -60 /root/barch-boot.log` shows the end of the boot, where the
+fault usually is.
+
+A screen reader must not restart forever. Fenrir has `StartLimitBurst=3`, and
+lightdm, the desktop login, has `StartLimitBurst=5`. After that systemd stops
+the unit and leaves a console you can read. A boot that repeats the same text
+therefore stops by itself.
 
 I have not built this ISO here. It was written on Windows, where archiso does
 not run. `bash -n`, `shellcheck` and `py_compile` pass. Build it and read the

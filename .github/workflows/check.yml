@@ -14,7 +14,7 @@ jobs:
 
       - name: Shell syntax
         run: |
-          git ls-files '*.sh' 'installer/barch-install' 'iso/airootfs/usr/local/bin/barch-installer' > /tmp/shell-files
+          git ls-files '*.sh' 'installer/barch-install' 'iso/airootfs/usr/local/bin/*' > /tmp/shell-files
           while read -r file; do
             echo "bash -n $file"
             bash -n "$file"
@@ -68,8 +68,16 @@ jobs:
                       iso/syslinux/syslinux.cfg iso/efiboot/loader/loader.conf; do
             test -f "$file" || { echo "::error::missing $file"; exit 1; }
           done
-          compgen -G 'iso/efiboot/loader/entries/*.conf' > /dev/null \
-            || { echo "::error::no systemd-boot entry"; exit 1; }
+          for entry in 01-barch-linux 02-barch-speech-linux 03-barch-text-linux 04-barch-nofenrir-linux; do
+            test -f "iso/efiboot/loader/entries/$entry.conf" \
+              || { echo "::error::missing boot entry $entry"; exit 1; }
+          done
+          # Every menu label in syslinux.cfg needs a kernel line, or the entry
+          # is shown and does nothing.
+          labels=$(grep -c '^LABEL ' iso/syslinux/syslinux.cfg)
+          kernels=$(grep -c '%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux' iso/syslinux/syslinux.cfg)
+          test "$labels" -eq "$kernels" \
+            || { echo "::error::$labels syslinux labels but $kernels kernel lines"; exit 1; }
           # Every boot entry must name a kernel path that archiso fills in.
           grep -q '%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux' iso/syslinux/syslinux.cfg \
             || { echo "::error::syslinux.cfg has no linux line"; exit 1; }

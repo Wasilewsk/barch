@@ -26,6 +26,10 @@ systemctl --global enable speech-dispatcher.service 2>/dev/null || true
 # when the desktop does not start.
 systemctl enable fenrirscreenreader
 
+# The troubleshooting boot entry asks for this. It speaks with espeak-ng
+# alone, so it works even when Fenrir and the desktop both fail.
+systemctl enable barch-announce.service
+
 # The live session is the root user, with the installer on the screen.
 cat > /etc/lightdm/lightdm.conf <<'CONF'
 [Seat:*]
@@ -83,6 +87,8 @@ done
 speaker-test -t sine -f 440 -l 1 >/dev/null 2>&1 || true
 ENTRY
 chmod 755 /usr/local/bin/barch-sound
+chmod 755 /usr/local/bin/barch-say
+chmod 755 /usr/local/bin/barch-announce
 
 cat > /etc/systemd/system/barch-sound.service <<'ENTRY'
 [Unit]

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs at the end of a troubleshooting boot. It speaks without any screen
+# reader and without a desktop, so it works even when the desktop or Fenrir
+# cannot start. If you hear it, sound works.
+#
+set -u
+
+sleep 2
+/usr/local/bin/barch-say \
+    "barch live system is up. The text console is ready. Sound works." || true
+sleep 1
+/usr/local/bin/barch-say \
+    "Type commands and press Enter. To see what failed, type: systemctl space minus minus failed. Then press Enter." || true
