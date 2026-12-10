@@ -114,6 +114,19 @@ The live system speaks from boot. Fenrir, the console screen reader, is on
 from early boot, so a blind user hears the system before the desktop is up.
 If the desktop starts, Orca takes over and the installer opens full screen.
 
+### When the live system says nothing
+
+1. Sound. In a virtual machine, turn the sound on: Settings, Audio, Enable
+   Audio, and a controller such as Intel HD Audio. A machine with no sound
+   card has no speech, with no screen reader.
+2. The boot menu has a second entry, "barch live system with speech". It adds
+   `accessibility=on` and starts the text console with speech.
+3. Fenrir speaks in the text console at any time: press Ctrl+Alt+F2.
+
+Fenrir key commands: Insert (or Caps Lock) with F1 reads the screen, Insert+
+Up and Insert+Down move by line, Insert+Q quits Fenrir, Insert+F2 passes the
+next key to the program.
+
 I have not built this ISO here. It was written on Windows, where archiso does
 not run. `bash -n`, `shellcheck` and `py_compile` pass. Build it and read the
 output.

@@ -214,6 +214,10 @@ chmod 440 /etc/sudoers.d/10-wheel
 systemctl enable NetworkManager
 systemctl enable fstrim.timer
 systemctl enable systemd-timesyncd
+
+# Speech Dispatcher's socket is not enabled by any package, and a screen
+# reader without it says nothing.
+systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
 CHROOT
 
 case "$BARCH_DESKTOP" in

@@ -16,7 +16,11 @@ systemctl enable lightdm
 systemctl set-default graphical.target
 
 # A server for speech, so Orca and Fenrir both have a voice, even as root.
+# speech-dispatcherd is the system-wide server that Fenrir uses as root.
+# The user socket is what Orca uses, and no package enables it by default.
 systemctl enable speech-dispatcherd 2>/dev/null || true
+systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
+systemctl --global enable speech-dispatcher.service 2>/dev/null || true
 
 # The console screen reader. It speaks from early boot, and it keeps speaking
 # when the desktop does not start.
