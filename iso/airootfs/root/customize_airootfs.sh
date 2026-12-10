@@ -13,6 +13,18 @@ printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 # Network, so the installer can reach the Arch mirrors.
 systemctl enable NetworkManager
 
+# Create the system users now, while the image is built. Then a boot does not
+# depend on systemd-sysusers, and every unit has its user: systemd-network,
+# systemd-resolve, systemd-timesync, and so on.
+systemd-sysusers
+echo "==> system users for the units:"
+id systemd-network || true
+id systemd-resolve || true
+id systemd-timesync || true
+echo "==> accounts in the live system: $(wc -l < /etc/passwd), groups: $(wc -l < /etc/group)"
+id lightdm || true
+id polkitd || true
+
 # systemd-resolved is not used on the live system: NetworkManager writes
 # /etc/resolv.conf. When resolved cannot start, systemd starts it again and
 # again, and the console fills with the same three lines. That is the text
@@ -50,6 +62,10 @@ systemctl enable fenrirscreenreader
 # The troubleshooting boot entry asks for this. It speaks with espeak-ng
 # alone, so it works even when Fenrir and the desktop both fail.
 systemctl enable barch-announce.service
+
+# The live session is the root user, with no password. A blind user cannot
+# read a login prompt, and cannot check a password they type unseen.
+passwd -d root 2>/dev/null || true
 
 # The live session is the root user, with the installer on the screen.
 cat > /etc/lightdm/lightdm.conf <<'CONF'
