@@ -6,7 +6,7 @@ set -Eeuo pipefail
 # A machine id stops systemd-firstboot from taking over the first boot with
 # a text prompt. Without it, a blind user lands on a question with no speech.
 systemd-machine-id-setup
-systemctl mask systemd-firstboot.service systemd-firstboot
+systemctl mask systemd-firstboot.service 2>/dev/null || true
 printf 'barch-live\n' > /etc/hostname
 printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 
