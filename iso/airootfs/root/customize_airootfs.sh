@@ -17,10 +17,20 @@ systemctl enable NetworkManager
 # /etc/resolv.conf. When resolved cannot start, systemd starts it again and
 # again, and the console fills with the same three lines. That is the text
 # that flashes on the screen. Masked, those lines go away.
-for unit in systemd-resolved.service systemd-resolved-varlink.socket; do
+# systemctl cannot mask a unit in a chroot with no systemd running, so make
+# the mask by hand: a unit linked to /dev/null can never start.
+for unit in systemd-resolved.service systemd-resolved-varlink.socket \
+            systemd-resolved-monitor.socket; do
     systemctl disable "$unit" 2>/dev/null || true
-    systemctl mask "$unit" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$unit"
+    ln -sfn /dev/null "/etc/systemd/system/$unit"
 done
+# A link that a package left in a want directory would still try a start.
+rm -f /etc/systemd/system/*.wants/systemd-resolved.service \
+      /etc/systemd/system/*.wants/systemd-resolved-varlink.socket \
+      /etc/systemd/system/*.wants/systemd-resolved-monitor.socket
+echo "==> systemd-resolved is masked:"
+ls -l /etc/systemd/system/systemd-resolved.service
 # /etc/resolv.conf belongs to the build machine at this point, and to
 # NetworkManager on the live system. Leave it alone.
 systemctl enable lightdm
