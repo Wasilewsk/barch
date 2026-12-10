@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Profile of the barch live system. archiso reads this file.
 # The live system carries the installer; it is not the installed system.
 
