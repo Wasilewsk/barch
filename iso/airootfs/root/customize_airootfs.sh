@@ -51,9 +51,15 @@ systemctl enable barch-announce.service
 # of speech-dispatcher. No package enables that socket.
 systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
 
-# The live session is the root user, with no password. A blind user cannot
-# read a login prompt, and cannot check a password they type unseen.
-passwd -d root 2>/dev/null || true
+# LightDM logs a seat in by itself only when the user is in the group
+# autologin. The Arch wiki says this, and without the group LightDM shows the
+# login screen and waits for a password that a blind user cannot type.
+getent group autologin >/dev/null || groupadd -r autologin
+gpasswd -a root autologin >/dev/null
+
+# A known password as the last way in, in case a login screen ever appears.
+# The live system has nothing to protect.
+echo 'root:barch' | chpasswd
 
 # The live session is the root user, with the installer on the screen.
 cat > /etc/lightdm/lightdm.conf <<'CONF'
@@ -62,6 +68,7 @@ autologin-user=root
 autologin-user-timeout=0
 autologin-session=mate
 user-session=mate
+greeter-session=lightdm-gtk-greeter
 CONF
 
 install -d -m 755 /root/.config/autostart

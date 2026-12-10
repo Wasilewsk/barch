@@ -176,6 +176,14 @@ fault usually is.
 Fenrir has `StartLimitBurst=3`. After three tries systemd stops it and leaves
 a console you can read. A boot that repeats the same text stops by itself.
 
+If a login screen appears, the desktop did not start by itself. Log in with
+the user `root` and the password `barch`. The desktop then starts, and the
+installer opens. Ctrl+Alt+F1 also gives the console, where Fenrir speaks.
+
+LightDM skips the login screen only for a user in the group `autologin`. The
+live root account is in that group, and that is the only reason the desktop
+comes up without a word typed.
+
 ### What comes from Stormux
 
 Stormux is an Arch-based distro for blind users, and its live ISO speaks on
