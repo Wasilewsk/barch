@@ -1,59 +1,43 @@
 #!/usr/bin/env bash
 # Runs inside the built live system, as root, before the ISO is written.
 # It makes the live system speak, and start the installer by itself.
+#
+# Most of what is here follows the Stormux live ISO, which speaks on real
+# hardware and in virtual machines. Where Stormux has a proven file or unit,
+# barch copies it instead of inventing one.
 set -Eeuo pipefail
 
-# A machine id stops systemd-firstboot from taking over the first boot with
-# a text prompt. Without it, a blind user lands on a question with no speech.
-systemd-machine-id-setup
+# From Stormux: systemd-firstboot asks questions on the console before the
+# desktop comes up. A blind user cannot read them, and the boot stops there.
+# Masked, it never runs. systemd makes the machine id by itself.
 systemctl mask systemd-firstboot.service 2>/dev/null || true
+
+# From Stormux: the live system uses NetworkManager, not systemd-networkd.
+# Disabled while the image is built, so no unit fails at boot.
+systemctl disable systemd-networkd.service systemd-networkd.socket 2>/dev/null || true
+
 printf 'barch-live\n' > /etc/hostname
 printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 
-# Network, so the installer can reach the Arch mirrors.
-systemctl enable NetworkManager
-
-# Create the system users now, while the image is built. Then a boot does not
-# depend on systemd-sysusers, and every unit has its user: systemd-network,
-# systemd-resolve, systemd-timesync, and so on.
+# Create the system users while the image is built. Then a boot does not
+# depend on systemd-sysusers, and every unit has its user: systemd-resolve,
+# systemd-timesync, lightdm, polkitd and the rest.
 systemd-sysusers
-echo "==> system users for the units:"
-id systemd-network || true
-id systemd-resolve || true
-id systemd-timesync || true
 echo "==> accounts in the live system: $(wc -l < /etc/passwd), groups: $(wc -l < /etc/group)"
 id lightdm || true
 id polkitd || true
+id systemd-resolve || true
+id systemd-timesync || true
 
-# systemd-resolved is not used on the live system: NetworkManager writes
-# /etc/resolv.conf. When resolved cannot start, systemd starts it again and
-# again, and the console fills with the same three lines. That is the text
-# that flashes on the screen. Masked, those lines go away.
-# systemctl cannot mask a unit in a chroot with no systemd running, so make
-# the mask by hand: a unit linked to /dev/null can never start.
-for unit in systemd-resolved.service systemd-resolved-varlink.socket \
-            systemd-resolved-monitor.socket; do
-    systemctl disable "$unit" 2>/dev/null || true
-    rm -f "/etc/systemd/system/$unit"
-    ln -sfn /dev/null "/etc/systemd/system/$unit"
-done
-# A link that a package left in a want directory would still try a start.
-rm -f /etc/systemd/system/*.wants/systemd-resolved.service \
-      /etc/systemd/system/*.wants/systemd-resolved-varlink.socket \
-      /etc/systemd/system/*.wants/systemd-resolved-monitor.socket
-echo "==> systemd-resolved is masked:"
-ls -l /etc/systemd/system/systemd-resolved.service
-# /etc/resolv.conf belongs to the build machine at this point, and to
-# NetworkManager on the live system. Leave it alone.
+# Network, so the installer can reach the Arch mirrors.
+systemctl enable NetworkManager
 systemctl enable lightdm
 systemctl set-default graphical.target
 
-# A server for speech, so Orca and Fenrir both have a voice, even as root.
-# speech-dispatcherd is the system-wide server that Fenrir uses as root.
-# The user socket is what Orca uses, and no package enables it by default.
-systemctl enable speech-dispatcherd 2>/dev/null || true
-systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
-systemctl --global enable speech-dispatcher.service 2>/dev/null || true
+# Sound first, then the screen reader, the same order Stormux uses. A muted
+# sound card and no screen reader sound the same, so the mixer is unmuted
+# before anything tries to talk.
+systemctl enable barch-audio-setup.service
 
 # The console screen reader. It speaks from early boot, and it keeps speaking
 # when the desktop does not start.
@@ -62,6 +46,10 @@ systemctl enable fenrirscreenreader
 # The troubleshooting boot entry asks for this. It speaks with espeak-ng
 # alone, so it works even when Fenrir and the desktop both fail.
 systemctl enable barch-announce.service
+
+# Orca in the desktop is a user program, and it talks through the user socket
+# of speech-dispatcher. No package enables that socket.
+systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
 
 # The live session is the root user, with no password. A blind user cannot
 # read a login prompt, and cannot check a password they type unseen.
@@ -96,50 +84,6 @@ Exec=orca --replace
 Terminal=false
 X-GNOME-Autostart-enabled=true
 ENTRY
-
-# a11y must be on for the accessibility bus, or Orca finds nothing to read.
-install -d -m 755 /etc/xdg/autostart
-cat > /etc/xdg/autostart/barch-a11y.desktop <<'ENTRY'
-[Desktop Entry]
-Type=Application
-Name=barch accessibility
-Exec=sh -c 'gsettings set org.gnome.desktop.interface toolkit-accessibility true || true'
-Terminal=false
-ENTRY
-
-# Set the mixer to a level you can hear, before anything tries to talk.
-cat > /usr/local/bin/barch-sound <<'ENTRY'
-#!/bin/sh
-# Set the sound card for the live system. Silence of a muted card is the
-# same as no screen reader, so this runs at boot.
-alsactl init >/dev/null 2>&1 || true
-for card in /proc/asound/card*/; do
-  [ -d "$card" ] || continue
-  id=$(basename "$card" | sed 's/card//')
-  amixer -c "$id" sset Master 80% unmute >/dev/null 2>&1 || true
-  amixer -c "$id" sset Speaker 80% unmute >/dev/null 2>&1 || true
-  amixer -c "$id" sset PCM 80% unmute >/dev/null 2>&1 || true
-  amixer -c "$id" sset Headphone 80% unmute >/dev/null 2>&1 || true
-done
-speaker-test -t sine -f 440 -l 1 >/dev/null 2>&1 || true
-ENTRY
-chmod 755 /usr/local/bin/barch-sound
-chmod 755 /usr/local/bin/barch-say
-chmod 755 /usr/local/bin/barch-announce
-
-cat > /etc/systemd/system/barch-sound.service <<'ENTRY'
-[Unit]
-Description=barch: set the sound card for speech
-After=alsa-restore.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/barch-sound
-
-[Install]
-WantedBy=multi-user.target
-ENTRY
-systemctl enable barch-sound.service
 
 # Keep the installer and the store where the GUI and the engine look for them.
 ln -sf /usr/share/barch/installer/barch-install /usr/local/bin/barch-install

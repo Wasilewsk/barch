@@ -1,0 +1,25 @@
+#!/bin/sh
+# Set up sound for the live session.
+#
+# The order follows the Stormux live system, which speaks on real hardware
+# and in virtual machines:
+#   1. let the user audio server start, because Fenrir and Orca talk to it
+#   2. unmute the mixer, because a muted card and a broken reader sound the same
+#
+set -u
+
+alsactl init >/dev/null 2>&1 || true
+
+# PipeWire runs for a user, not for the system. The live session is root.
+if [ "$(id -u)" -eq 0 ]; then
+    loginctl enable-linger root 2>/dev/null || true
+    XDG_RUNTIME_DIR=/run/user/0 systemctl --user enable --now \
+        pipewire.service pipewire-pulse.service wireplumber.service \
+        >/dev/null 2>&1 || true
+    sleep 2
+fi
+
+amixer -q set Master 70% unmute 2>/dev/null || true
+amixer -q set PCM 70% unmute 2>/dev/null || true
+amixer -q set Speaker 70% unmute 2>/dev/null || true
+amixer -q set Headphone 70% unmute 2>/dev/null || true

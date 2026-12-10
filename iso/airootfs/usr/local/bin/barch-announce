@@ -1,13 +1,15 @@
 #!/bin/sh
-# Runs at the end of a troubleshooting boot. It speaks without any screen
-# reader and without a desktop, so it works even when the desktop or Fenrir
-# cannot start. If you hear it, sound works.
+# Runs at the end of a troubleshooting boot. It speaks with espeak-ng alone:
+# no screen reader, no desktop and no speech-dispatcher. If you hear it, the
+# sound card works.
 #
 set -u
 
+speak() {
+    espeak-ng -s 140 -v en "$*" 2>/dev/null || espeak "$*" 2>/dev/null || true
+}
+
 sleep 2
-/usr/local/bin/barch-say \
-    "barch live system is up. The text console is ready. Sound works." || true
+speak "barch live system is up. The text console is ready. Sound works."
 sleep 1
-/usr/local/bin/barch-say \
-    "Type commands and press Enter. To see what failed, type: systemctl space minus minus failed. Then press Enter." || true
+speak "Type commands and press Enter. To see what failed, type: systemctl --failed."

@@ -1,0 +1,9 @@
+# Accessibility for every program in the live session.
+# Copied from the Stormux live ISO: without these variables the accessibility
+# bus stays off, and Orca has nothing to read.
+export ACCESSIBILITY_ENABLED=1
+export GTK_MODULES=gail:atk-bridge
+export GNOME_ACCESSIBILITY=1
+export QT_ACCESSIBILITY=1
+export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+export SAL_USE_VCLPLUGIN=gtk3

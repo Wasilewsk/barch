@@ -159,7 +159,7 @@ Do this on boot entry 3, or on any boot after Ctrl+Alt+F2.
 4. Type `systemctl --no-pager --failed`. It lists the units that failed.
 5. Type `journalctl -b -p err --no-pager | tail -40` to see the errors of
    this boot.
-6. Type `barch-say "test"`. This is `espeak-ng` alone, without
+6. Type `espeak-ng "test"`. This is `espeak-ng` alone, without
    speech-dispatcher. If you hear it, the sound card and `espeak-ng` work.
 
 To send the log back, type:
@@ -173,10 +173,34 @@ Then read that file with a phone camera and OCR, or with help. The file is
 long, so `tail -60 /root/barch-boot.log` shows the end of the boot, where the
 fault usually is.
 
-A screen reader must not restart forever. Fenrir has `StartLimitBurst=3`, and
-lightdm, the desktop login, has `StartLimitBurst=5`. After that systemd stops
-the unit and leaves a console you can read. A boot that repeats the same text
-therefore stops by itself.
+Fenrir has `StartLimitBurst=3`. After three tries systemd stops it and leaves
+a console you can read. A boot that repeats the same text stops by itself.
+
+### What comes from Stormux
+
+Stormux is an Arch-based distro for blind users, and its live ISO speaks on
+real hardware and in virtual machines. barch copies its proven files, so the
+live system has fewer of our own guesses:
+
+| File | What it does |
+| --- | --- |
+| `etc/environment` | Turns on the accessibility bus for every program, so Orca has something to read |
+| `etc/sysctl.d/20-quiet-printk.conf` | Keeps the kernel quiet, instead of a `quiet` word on each boot entry |
+| `etc/vconsole.conf` | `us_alt` keymap |
+| `getty@tty1.service.d/autologin.conf` | The same agetty line Stormux uses: root on tty1, no password |
+| `barch-audio-setup.service` | Sound setup in the order Stormux uses: start the user audio server, then unmute at 70% |
+| `fenrirscreenreader.service.d/10-barch.conf` | Fenrir waits for sound. It starts its own speech-dispatcher, so the live system needs no system speech service |
+| Masked `systemd-firstboot.service` | No text questions before the desktop |
+| Disabled `systemd-networkd` | NetworkManager is the network on the live system |
+| No account files in the profile | The packages provide complete `passwd`, `group`, `shadow` and `gshadow` |
+
+Not copied from Stormux:
+
+- Braille (`brltty`). barch does not ship it yet.
+- The VM guest tools (`virtualbox-guest-utils-nox`, `open-vm-tools`).
+- Their live user `stormux`, who logs in on tty2. barch runs the live session
+  as root, because the installer is root already.
+- The Stormux repository key and their own speech-engine choice.
 
 I have not built this ISO here. It was written on Windows, where archiso does
 not run. `bash -n`, `shellcheck` and `py_compile` pass. Build it and read the

@@ -1,0 +1,15 @@
+[Unit]
+Description=barch: set up sound for the live session
+Documentation=https://github.com/Wasilewsk/barch
+# Wait until the sound hardware is there, the same way the Stormux profile
+# does it.
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service sound.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-audio
+
+[Install]
+WantedBy=sound.target
