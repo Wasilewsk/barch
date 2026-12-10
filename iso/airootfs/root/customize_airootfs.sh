@@ -12,6 +12,17 @@ printf '127.0.1.1\tbarch-live.localdomain\tbarch-live\n' >> /etc/hosts
 
 # Network, so the installer can reach the Arch mirrors.
 systemctl enable NetworkManager
+
+# systemd-resolved is not used on the live system: NetworkManager writes
+# /etc/resolv.conf. When resolved cannot start, systemd starts it again and
+# again, and the console fills with the same three lines. That is the text
+# that flashes on the screen. Masked, those lines go away.
+for unit in systemd-resolved.service systemd-resolved-varlink.socket; do
+    systemctl disable "$unit" 2>/dev/null || true
+    systemctl mask "$unit" 2>/dev/null || true
+done
+rm -f /etc/resolv.conf
+printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/resolv.conf
 systemctl enable lightdm
 systemctl set-default graphical.target
 
