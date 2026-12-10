@@ -9,7 +9,9 @@ BARCH_USER=user
 BARCH_USER_PASSWORD=change-me
 # BARCH_DESKTOP: gnome, mate or none
 BARCH_DESKTOP=mate
-# BARCH_SCREENREADER: orca, fenrir, linda or none
+# BARCH_SCREENREADER: the screen reader for the desktop, orca, linda or none.
+# Fenrir is not a choice: it is on every barch system, and it reads the
+# text console.
 BARCH_SCREENREADER=orca
 BARCH_AUR=no
 BARCH_TEAMTALK=no

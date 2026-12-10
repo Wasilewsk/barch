@@ -63,7 +63,7 @@ BARCH_CONFIRM_ERASE=${BARCH_CONFIRM_ERASE:-no}
 [ -n "${BARCH_USER_PASSWORD:-}" ] || die "the plan has no BARCH_USER_PASSWORD"
 
 case "$BARCH_DESKTOP" in gnome|mate|none) ;; *) die "BARCH_DESKTOP must be gnome, mate or none" ;; esac
-case "$BARCH_SCREENREADER" in orca|fenrir|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, fenrir, linda or none" ;; esac
+case "$BARCH_SCREENREADER" in orca|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, linda or none" ;; esac
 case "$BARCH_FIRMWARE" in auto|uefi|bios) ;; *) die "BARCH_FIRMWARE must be auto, uefi or bios" ;; esac
 for v in BARCH_AUR BARCH_TEAMTALK BARCH_STORE BARCH_CONFIRM_ERASE; do
     case "${!v}" in yes|no) ;; *) die "$v must be yes or no" ;; esac
@@ -116,9 +116,11 @@ printf '  store         %s\n' "$BARCH_STORE"
 PKG_LIST=$(
     packages_of base.txt
     packages_of bundled.txt
+    packages_of barch.txt
     if [ -n "$DESKTOP_LIST" ]; then packages_of "$DESKTOP_LIST"; fi
 )
 printf '  packages      %s packages\n' "$(printf '%s\n' "$PKG_LIST" | wc -l | tr -d ' ')"
+printf '  barch repo    %s(always)\n' "$(packages_of barch.txt | tr '\n' ' ')"
 
 if [ "$CHECK" = 1 ]; then
     say "The plan is valid. Nothing was changed."
@@ -225,17 +227,6 @@ case "$BARCH_DESKTOP" in
     mate) printf 'systemctl enable lightdm\n' >> /mnt/root/barch-setup.sh ;;
 esac
 
-if [ "$BARCH_SCREENREADER" = fenrir ]; then
-    cat >> /mnt/root/barch-setup.sh <<'CHROOT'
-# Fenrir reads the text console. It comes from the barch repository.
-printf '\n[barch]\nSigLevel = Optional TrustAll\nServer = https://wasilewsk.github.io/barch-repo/x86_64\n' >> /etc/pacman.conf
-pacman -Syu --noconfirm --needed fenrir speech-dispatcher espeak-ng
-systemctl enable fenrirscreenreader
-systemctl enable speech-dispatcherd 2>/dev/null || true
-pacman -S --noconfirm --needed alsa-utils
-CHROOT
-fi
-
 if [ "$BARCH_SCREENREADER" = linda ]; then
     cat >> /mnt/root/barch-setup.sh <<'CHROOT'
 # Linda runs through Nix on every distribution for now.
@@ -249,6 +240,17 @@ fi
 chmod 700 /mnt/root/barch-setup.sh
 arch-chroot /mnt /root/barch-setup.sh
 rm -f /mnt/root/barch-setup.sh
+
+# The barch packages are not choices: Fenrir reads the text console on every
+# barch system. It comes from the barch repository, so add that first.
+say "Installing the barch packages: $(packages_of barch.txt | tr '\n' ' ')"
+if ! grep -q '^\[barch\]' /mnt/etc/pacman.conf; then
+    printf '\n[barch]\nSigLevel = Optional TrustAll\nServer = https://wasilewsk.github.io/barch-repo/x86_64\n' >> /mnt/etc/pacman.conf
+fi
+mapfile -t EXTRA_PKGS < <(packages_of barch.txt)
+arch-chroot /mnt pacman -Syu --noconfirm --needed "${EXTRA_PKGS[@]}"
+arch-chroot /mnt systemctl enable fenrirscreenreader
+arch-chroot /mnt systemctl enable speech-dispatcherd 2>/dev/null || true
 
 # --- the choices that need a user, or the network --------------------------
 

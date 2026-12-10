@@ -1,0 +1,4 @@
+# Packages from the barch repository. They are on every barch system,
+# not a choice: Fenrir is the screen reader of the text console, and the
+# first thing that tells a blind user whether sound works.
+fenrir

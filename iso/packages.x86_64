@@ -40,8 +40,9 @@ wireplumber
 alsa-utils
 pavucontrol
 
-# The console screen reader, so a blind user hears the system from the
-# start, and still hears it when the desktop does not start.
+# Fenrir, the console screen reader. It is bundled, not a choice: a blind
+# user hears the system from the start, hears it when the desktop does not
+# start, and hears at once whether the sound card works.
 fenrir
 
 # The installer itself

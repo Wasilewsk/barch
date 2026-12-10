@@ -25,15 +25,20 @@ forced on you.
 | Choice | Values | What it does |
 | --- | --- | --- |
 | Desktop | `gnome`, `mate`, `none` | Installs the desktop, its display manager and its screen reader support. `none` installs a text console only. |
-| Screen reader | `orca`, `fenrir`, `linda`, `none` | Orca speaks in the desktop at once. Fenrir speaks in the text console and comes from the barch repository. Linda needs Nix, which the installer adds, and builds on first start (about 20 minutes, several GB). |
+| Screen reader, desktop | `orca`, `linda`, `none` | Orca speaks at once. Linda needs Nix, which the installer adds, and builds on first start (about 20 minutes, several GB). |
 | AUR | `yes`, `no` | Installs `yay`, which installs packages from the Arch User Repository (AUR). |
 | TeamTalk | `yes`, `no` | Installs the TeamTalk client from the AUR. This choice also turns AUR on. |
 | Store | `yes`, `no` | Installs `barch-store`, the software store that installs or runs scripts from the store repository. |
 | Disk, user, password | free text | Target disk, host name, user name, password, time zone. |
 
-Some programs are bundled with every barch system. They are not choices: a
-browser, sound, a text editor, archive tools and a terminal are in
-`installer/packages/bundled.txt`.
+Some programs are bundled with every barch system. They are not choices:
+- `installer/packages/bundled.txt`: a browser, sound, a text editor, archive
+tools and a terminal.
+- `installer/packages/barch.txt`: Fenrir, the console screen reader. It is on
+every system and on the live ISO. Press Ctrl+Alt+F2 and Fenrir tells you at
+once whether the sound card works, which makes it the easiest test and the
+easiest way to find a fault.
+- Orca is on every desktop, next to Fenrir.
 
 ## Layout
 
@@ -84,7 +89,7 @@ BARCH_TIMEZONE=UTC
 BARCH_USER=user
 BARCH_USER_PASSWORD=secret    write the plan with mode 600
 BARCH_DESKTOP=mate            gnome, mate or none
-BARCH_SCREENREADER=orca       orca, fenrir, linda or none
+BARCH_SCREENREADER=orca       orca, linda or none (Fenrir is always there)
 BARCH_AUR=no
 BARCH_TEAMTALK=no
 BARCH_STORE=no

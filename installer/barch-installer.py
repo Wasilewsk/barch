@@ -247,18 +247,22 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.set_margin_end(32)
         outer.append(heading("Screen reader and extra programs"))
 
-        outer.append(body("Screen reader"))
-        self.sr_orca = Gtk.CheckButton(label="Orca (speaks in the desktop at once)")
-        self.sr_fenrir = Gtk.CheckButton(label="Fenrir (speaks in the text console)")
+        outer.append(body("Screen reader for the desktop"))
+        self.sr_orca = Gtk.CheckButton(label="Orca (speaks at once)")
         self.sr_linda = Gtk.CheckButton(label="Linda (builds now, about 20 minutes)")
-        self.sr_none = Gtk.CheckButton(label="No screen reader")
-        self.sr_fenrir.set_group(self.sr_orca)
+        self.sr_none = Gtk.CheckButton(label="No desktop screen reader")
         self.sr_linda.set_group(self.sr_orca)
         self.sr_none.set_group(self.sr_orca)
         self.sr_orca.set_active(True)
-        for button in (self.sr_orca, self.sr_fenrir, self.sr_linda, self.sr_none):
+        for button in (self.sr_orca, self.sr_linda, self.sr_none):
             a11y(button, button.get_label())
             outer.append(button)
+
+        outer.append(body(
+            "Fenrir is always installed. It reads the text console, and it says "
+            "at once whether your sound card works. Press Ctrl+Alt+F2 to reach "
+            "the console."
+        ))
 
         outer.append(Gtk.Separator())
         outer.append(body("Extra programs, each one optional"))
@@ -324,8 +328,6 @@ class MainWindow(Gtk.ApplicationWindow):
         return "none"
 
     def selected_screenreader(self):
-        if self.sr_fenrir.get_active():
-            return "fenrir"
         if self.sr_linda.get_active():
             return "linda"
         if self.sr_orca.get_active():
