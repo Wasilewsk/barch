@@ -29,8 +29,12 @@ mate
 mate-extra
 polkit
 accountsservice
+# xorg-xauth runs the startx cookie, and dbus runs the session bus. Name them
+# here, so the desktop never waits on a package that only a group pulls in.
 xorg-server
 xorg-xinit
+xorg-xauth
+dbus
 orca
 speech-dispatcher
 espeak-ng

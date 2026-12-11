@@ -1,0 +1,15 @@
+[Unit]
+Description=barch: speak the state of the live system
+Documentation=https://github.com/Wasilewsk/barch
+# The report runs after the first sound test, so the two voices do not fight.
+After=barch-audio-setup.service sound.target speech-dispatcherd.service fenrirscreenreader.service barch-announce.service
+Wants=barch-audio-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-doctor
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

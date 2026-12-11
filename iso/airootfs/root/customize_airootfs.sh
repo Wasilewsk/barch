@@ -98,6 +98,12 @@ systemctl enable speech-dispatcherd 2>/dev/null || true
 # before Fenrir, so a working card is heard even when Fenrir fails.
 systemctl enable barch-announce.service
 
+# A spoken check report, 25 seconds after boot. It says whether the talking
+# server, the console reader and the desktop are running, restarts a part that
+# failed, and speaks the reader's error line. The user cannot read a log, so
+# the system says its state out loud.
+systemctl enable barch-doctor.service
+
 # The desktop reader in the live system is a root program too, so it uses the
 # same system daemon and the same socket. A second, user daemon would want the
 # same path, fail, and leave Orca without a voice. Nothing to enable here.
@@ -114,16 +120,22 @@ systemctl enable getty@tty2.service
 cat > /root/.bash_profile <<'PROFILE'
 # The live desktop runs on tty2, where the console logs in as root.
 # tty1 stays a plain console with Fenrir, so a blind user always has a voice.
-if [ "$(tty)" = "/dev/tty2" ] && [ -z "${DISPLAY:-}" ]; then
-    exec startx /root/.xinitrc
+# The desktop starter speaks its result, so a silent screen is never a mystery.
+export PATH="/usr/local/bin:/usr/bin:/bin"
+if [ "$(tty 2>/dev/null)" = "/dev/tty2" ] && [ -z "${DISPLAY:-}" ]; then
+    exec /usr/local/bin/barch-desktop
 fi
 PROFILE
 
 cat > /root/.xinitrc <<'ENTRY'
 #!/bin/sh
 # Start the MATE desktop for the live session. Orca and the installer start
-# from /root/.config/autostart.
-exec dbus-run-session -- mate-session
+# from /root/.config/autostart. Without dbus-run-session the session still
+# starts, so a missing helper is not a black screen.
+if command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- mate-session
+fi
+exec mate-session
 ENTRY
 chmod 755 /root/.xinitrc
 

@@ -208,6 +208,22 @@ The sound test speaks on every boot now, about 20 seconds after power on:
 "barch live system. Sound test." If no voice is heard on entry 1 but the test
 is heard on entry 3, sound works and the fault is above sound.
 
+A spoken check report follows, 25 seconds after boot: "Check report. Talking
+server: running. Console reader: running. Desktop: running." It speaks the
+state of the three parts, so a blind user does not have to read a log.
+
+- If the talking server runs, a second, faster voice says "The talking server
+  works." That voice comes out of speech-dispatcher, so it proves the server
+  and not only its unit.
+- If the console reader failed, the report restarts it and then speaks its
+  error line, such as a missing socket.
+- If the desktop did not start from the tty2 console, the report starts it on
+  tty2. The desktop says "The desktop is running. Press control alt f 2."
+
+The desktop starts from `/usr/local/bin/barch-desktop`. That script speaks
+when the start begins and when it works or fails, and it writes all X output to
+`/var/log/barch-desktop.log`.
+
 ### When the live system says nothing
 
 1. Sound. In a virtual machine, turn the sound on: Settings, Audio, Enable

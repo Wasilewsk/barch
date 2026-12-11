@@ -1,0 +1,45 @@
+#!/bin/sh
+# Start the live desktop on tty2, and say what happens.
+#
+# The desktop must start by itself. A blind user cannot see a black screen, so
+# this script says when the start begins and when it worked or failed. Every
+# line of X output goes to /var/log/barch-desktop.log, so a failure can be read
+# later.
+set -u
+
+export HOME=/root
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+log=/var/log/barch-desktop.log
+mkdir -p /var/log
+
+say() {
+    espeak-ng -s 140 -v en "$*" >/dev/null 2>&1 || espeak "$*" >/dev/null 2>&1 || true
+}
+
+{
+    printf '=== %s desktop start on %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(tty 2>/dev/null)"
+} >>"$log"
+
+say "Starting the desktop on console 2."
+
+# Say the result a moment after X comes up. X takes a few seconds, then the
+# desktop and Orca load. The user hears the result and can go to console 2.
+(
+    sleep 20
+    if pgrep -x Xorg >/dev/null 2>&1 || pgrep -x X >/dev/null 2>&1; then
+        say "The desktop is running. Press control alt f 2."
+    else
+        say "The desktop did not start. The reason is in the desktop log."
+    fi
+) &
+
+startx /root/.xinitrc >>"$log" 2>&1
+status=$?
+
+if [ "$status" -ne 0 ]; then
+    say "The desktop stopped."
+    printf 'barch: startx failed with status %s, see %s\n' "$status" "$log"
+fi
+
+exit "$status"

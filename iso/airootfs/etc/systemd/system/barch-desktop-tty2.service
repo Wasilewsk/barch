@@ -1,0 +1,28 @@
+[Unit]
+Description=barch: start the live desktop on tty2
+Documentation=https://github.com/Wasilewsk/barch
+# The repair path. The desktop normally starts from the tty2 console login.
+# If that login did not start it, barch-doctor starts this unit instead, and
+# this unit takes tty2 from the console. A password-free login on tty2 must
+# never be the only way to the desktop.
+Conflicts=getty@tty2.service
+After=getty@tty2.service sound.target
+
+[Service]
+Type=simple
+User=root
+Environment=HOME=/root
+# A login session gives Xorg a seat and a VT. Without it Xorg can refuse to
+# start on a service that has no session.
+PAMName=login
+TTYPath=/dev/tty2
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/local/bin/barch-desktop
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
