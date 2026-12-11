@@ -12,6 +12,6 @@ speak() {
 
 # Give the card and the mixer a moment. barch-audio-setup runs before this.
 sleep 2
-speak "barch live system. Sound test. The text console is ready."
+speak "barch live system. Sound test."
 sleep 1
-speak "Press control alt f 2 for the desktop. Press control alt f 1 to come back."
+speak "Fenrir reads this console. To install barch, type barch installer, then press enter."

@@ -1,14 +1,16 @@
-# Programs that come with every barch system. Not choices: they are what
-# makes the system usable out of the box. The browser, sound, and tools.
+# Programs that come with every barch system. Not choices: they make the
+# system usable out of the box. Sound, a browser, and the usual tools.
 firefox
 pipewire
 pipewire-pulse
+pipewire-alsa
 wireplumber
-pavucontrol
+alsa-utils
+sox
 espeak-ng
 speech-dispatcher
-alsa-utils
 unzip
 7zip
 less
 htop
+git

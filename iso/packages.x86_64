@@ -1,5 +1,6 @@
-# Packages of the live system. The live system must run the graphical
-# installer with a screen reader, and it must be able to install a system.
+# Packages of the live system. The live system must speak with Fenrir, and it
+# must be able to install a system. It has no desktop: a desktop that does not
+# start left a blind user with no voice, and the installer works in text mode.
 
 # Live basics
 base
@@ -13,44 +14,34 @@ syslinux
 grub
 efibootmgr
 gptfdisk
+parted
 dosfstools
 e2fsprogs
 networkmanager
 nm-connection-editor
 git
+curl
+wget
+rsync
 nano
 less
 sudo
+python
 
-# The installer's desktop: MATE on X11, which speaks with Orca. No display
-# manager: a login screen with a password field is no use to a blind user.
-# The desktop starts from the tty2 console instead, like Stormux.
-mate
-mate-extra
-polkit
-accountsservice
-# xorg-xauth runs the startx cookie, and dbus runs the session bus. Name them
-# here, so the desktop never waits on a package that only a group pulls in.
-xorg-server
-xorg-xinit
-xorg-xauth
-dbus
-orca
-speech-dispatcher
+# Sound and speech on the console.
 espeak-ng
+speech-dispatcher
 pipewire
 pipewire-pulse
+pipewire-alsa
 wireplumber
 alsa-utils
+sox
 kbd
-pavucontrol
 
-# Fenrir, the console screen reader. It is bundled, not a choice: a blind
-# user hears the system from the start, hears it when the desktop does not
-# start, and hears at once whether the sound card works.
+# Fenrir, the console screen reader. It comes from the Stormux repository: a
+# package that Stormux builds and tests, not one of ours.
 fenrir
 
-# The installer itself
-gtk4
-python
-python-gobject
+# The installer's screen: full-screen text windows with menus and check lists.
+dialog

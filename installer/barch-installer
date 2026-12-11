@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# barch-installer - the full-screen installer of barch.
+#
+# The live system has no desktop, so the installer is a full-screen text
+# interface, not a GTK window. dialog draws real windows with menus, check
+# lists, text fields and a progress box, and Fenrir reads every line of them.
+#
+# It asks the questions, writes a plan file, and runs barch-install with it.
+# Nothing is written to a disk before the last question.
+#
+# Run it from the barch live system, as root: barch-installer
+set -Eeuo pipefail
+
+ENGINE=/usr/share/barch/installer/barch-install
+[ -x "$ENGINE" ] || ENGINE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/barch-install
+PLAN=/tmp/barch-plan.txt
+LOG=/var/log/barch-install.log
+BACKTITLE="barch installer"
+
+export DIALOGOPTS='--no-lines --visit-items'
+
+die() { printf 'barch-installer: %s\n' "$*" >&2; exit 1; }
+
+command -v dialog >/dev/null || die "dialog is not installed."
+[ "$(id -u)" -eq 0 ] || die "run the installer as root."
+
+# --- small wrappers --------------------------------------------------------
+
+# The answer comes back on stdout, and dialog draws on the terminal.
+ask() { dialog --backtitle "$BACKTITLE" "$@" 3>&1 1>&2 2>&3; }
+
+info() {
+    dialog --backtitle "$BACKTITLE" --title "$1" --msgbox "$2" 0 0
+}
+
+fail() {
+    dialog --backtitle "$BACKTITLE" --title "Stopped" --msgbox "$1" 0 0
+    exit 1
+}
+
+# --- disks -----------------------------------------------------------------
+
+disk_entries() {
+    local name size model
+    while read -r name size model; do
+        printf '%s\n%s\n' "/dev/$name" "$size $model"
+    done < <(lsblk -dno NAME,SIZE,MODEL,TYPE | awk '$4 == "disk" { $4=""; print }')
+}
+
+timezone_default() {
+    local zone
+    zone=$(timedatectl show --property=Timezone --value 2>/dev/null || true)
+    [ -n "$zone" ] && [ "$zone" != n/a ] && printf '%s\n' "$zone" || printf 'UTC\n'
+}
+
+# --- the questions ---------------------------------------------------------
+
+main_menu() {
+    while true; do
+        choice=$(ask --title "barch" --cancel-label "Quit" --menu \
+            "Every part of barch is a choice. Choose a step, or start the install." \
+            18 72 6 \
+            "1" "Disk and partition layout" \
+            "2" "Host name and time zone" \
+            "3" "User and passwords" \
+            "4" "Extra programs" \
+            "5" "Summary, then install") || exit 0
+
+        case "$choice" in
+            1) ask_disk ;;
+            2) ask_names ;;
+            3) ask_users ;;
+            4) ask_extras ;;
+            5) ask_summary ;;
+        esac
+    done
+}
+
+ask_disk() {
+    local entries layout
+    mapfile -t entries < <(disk_entries)
+    [ ${#entries[@]} -gt 0 ] || fail "No disk found. Add a disk, then start the installer again."
+
+    DISK=$(ask --title "Disk" --cancel-label "Back" --menu \
+        "Which disk should barch use? Everything on it is erased." \
+        20 78 8 "${entries[@]}") || return 0
+
+    layout=$(ask --title "Partition layout" --cancel-label "Back" --menu \
+        "How should the disk be split?" 0 72 0 \
+        "single" "One partition: the system and your files together" \
+        "separate_home" "Two partitions: the system, then your files") || return 0
+    LAYOUT=$layout
+
+    dialog --backtitle "$BACKTITLE" --title "Erase $DISK" --defaultno --yesno \
+        "barch will erase everything on $DISK.
+
+Type the word ERASE on the next screen to continue." 0 0 || return 0
+
+    answer=$(ask --title "Erase $DISK" --inputbox "Type ERASE in capital letters:" 0 60) || return 0
+    if [ "$answer" != "ERASE" ]; then
+        DISK=""
+        info "Not erased" "The word did not match, so nothing was erased."
+    fi
+}
+
+ask_names() {
+    HOSTNAME=$(ask --title "Host name" --inputbox \
+        "The name of this computer. Letters, numbers and hyphens." 0 60 "${HOSTNAME:-barch}") || return 0
+    case "$HOSTNAME" in
+        ''|*[!A-Za-z0-9-]*) HOSTNAME=""; info "Host name" "That name has a character barch cannot use." ; return 0 ;;
+    esac
+
+    TIMEZONE=$(ask --title "Time zone" --inputbox \
+        "Your time zone, for example Europe/Berlin or America/New_York." 0 60 "$(timezone_default)") || return 0
+}
+
+ask_users() {
+    USER_NAME=$(ask --title "User name" --inputbox \
+        "The name you log in with. Small letters, numbers, and - or _." 0 60 "${USER_NAME:-user}") || return 0
+    case "$USER_NAME" in
+        [a-z_]*) ;;
+        *) USER_NAME=""; info "User name" "A user name starts with a small letter." ; return 0 ;;
+    esac
+
+    local one two
+    while true; do
+        one=$(ask --title "Password" --insecure --passwordbox \
+            "The password for $USER_NAME:" 0 60) || return 0
+        two=$(ask --title "Password" --insecure --passwordbox \
+            "The same password again:" 0 60) || return 0
+        if [ -n "$one" ] && [ "$one" = "$two" ]; then USER_PASSWORD=$one; break; fi
+        info "Password" "The two passwords are not the same, or the password is empty. Try again."
+    done
+
+    while true; do
+        one=$(ask --title "Root password" --insecure --passwordbox \
+            "The password for root, the administrator:" 0 60) || return 0
+        two=$(ask --title "Root password" --insecure --passwordbox \
+            "The same password again:" 0 60) || return 0
+        if [ -n "$one" ] && [ "$one" = "$two" ]; then ROOT_PASSWORD=$one; break; fi
+        info "Root password" "The two passwords are not the same, or the password is empty. Try again."
+    done
+}
+
+ask_extras() {
+    local picked
+    picked=$(ask --title "Extra programs" --checklist \
+        "Each line is a choice. Space marks a line, Enter keeps the marks." \
+        20 78 6 \
+        "aur" "yay, the helper for the Arch User Repository" off \
+        "teamtalk" "TeamTalk, a talking program for groups" off \
+        "store" "barch-store, the software store" off \
+        "ssh" "SSH server, so another computer can log in" off) || return 0
+
+    AUR=no; TEAMTALK=no; STORE=no; SSH=no
+    case "$picked" in *aur*) AUR=yes ;; esac
+    case "$picked" in *teamtalk*) TEAMTALK=yes; AUR=yes ;; esac
+    case "$picked" in *store*) STORE=yes ;; esac
+    case "$picked" in *ssh*) SSH=yes ;; esac
+
+    if [ "$TEAMTALK" = yes ] && [ "$AUR" = yes ]; then
+        info "TeamTalk" "TeamTalk comes from the AUR, so barch also installs yay."
+    fi
+}
+
+ask_summary() {
+    [ -n "${DISK:-}" ] || { info "Not yet" "Choose a disk first."; return 0; }
+    [ -n "${HOSTNAME:-}" ] || HOSTNAME=barch
+    [ -n "${TIMEZONE:-}" ] || TIMEZONE=$(timezone_default)
+    [ -n "${USER_NAME:-}" ] || { info "Not yet" "Choose a user name and passwords first."; return 0; }
+    [ -n "${USER_PASSWORD:-}" ] || { info "Not yet" "Choose the user password first."; return 0; }
+    [ -n "${ROOT_PASSWORD:-}" ] || { info "Not yet" "Choose the root password first."; return 0; }
+
+    local text
+    text=$(printf 'Disk: %s (everything on it is erased)\nLayout: %s\nHost name: %s\nTime zone: %s\nUser: %s\nAUR (yay): %s\nTeamTalk: %s\nStore: %s\nSSH: %s' \
+        "$DISK" "$LAYOUT" "$HOSTNAME" "$TIMEZONE" "$USER_NAME" \
+        "${AUR:-no}" "${TEAMTALK:-no}" "${STORE:-no}" "${SSH:-no}")
+
+    dialog --backtitle "$BACKTITLE" --title "Your choices" --yesno \
+        "$text
+
+Install barch now?" 0 0 || return 0
+
+    install_now
+}
+
+# --- the install -----------------------------------------------------------
+
+install_now() {
+    umask 077
+    {
+        printf 'BARCH_DISK=%q\n' "$DISK"
+        printf 'BARCH_LAYOUT=%q\n' "$LAYOUT"
+        printf 'BARCH_CONFIRM_ERASE=yes\n'
+        printf 'BARCH_HOSTNAME=%q\n' "$HOSTNAME"
+        printf 'BARCH_TIMEZONE=%q\n' "$TIMEZONE"
+        printf 'BARCH_USER=%q\n' "$USER_NAME"
+        printf 'BARCH_USER_PASSWORD=%q\n' "$USER_PASSWORD"
+        printf 'BARCH_ROOT_PASSWORD=%q\n' "$ROOT_PASSWORD"
+        printf 'BARCH_AUR=%q\n' "$AUR"
+        printf 'BARCH_TEAMTALK=%q\n' "$TEAMTALK"
+        printf 'BARCH_STORE=%q\n' "$STORE"
+        printf 'BARCH_SSH=%q\n' "$SSH"
+    } > "$PLAN"
+    : > "$LOG"
+
+    # dialog reads the engine output and draws it in a box with a progress
+    # line. The status of the engine is the first member of PIPESTATUS.
+    set +e
+    bash "$ENGINE" --plan "$PLAN" 2>&1 | dialog --backtitle "$BACKTITLE" \
+        --title "Installing barch" --programbox "Log: $LOG" 22 78
+    local status=${PIPESTATUS[0]}
+    set -e
+    rm -f "$PLAN"
+
+    if [ "$status" -eq 0 ]; then
+        if dialog --backtitle "$BACKTITLE" --title "Done" --yesno \
+            "barch is installed on $DISK.
+
+Take out the live medium and restart the computer.
+
+Restart now?" 0 0; then
+            reboot
+        fi
+        exit 0
+    fi
+
+    dialog --backtitle "$BACKTITLE" --title "The install stopped" --textbox "$LOG" 22 78 || true
+    fail "The install did not finish. The log above says why. It is also in $LOG."
+}
+
+# --- start -----------------------------------------------------------------
+
+DISK=""
+LAYOUT="single"
+HOSTNAME="barch"
+TIMEZONE=""
+USER_NAME=""
+USER_PASSWORD=""
+ROOT_PASSWORD=""
+AUR=no
+TEAMTALK=no
+STORE=no
+SSH=no
+
+info "Welcome to barch" "barch is a Linux system for blind users. It speaks from the start with Fenrir, the console screen reader.
+
+The installer asks for the disk, the names and the extra programs. Nothing is erased until you say so.
+
+Insert (or Caps Lock) with F1 reads the screen."
+
+main_menu

@@ -1,3 +1,0 @@
-#!/bin/sh
-# Opens the barch graphical installer.
-exec /usr/bin/python3 /usr/share/barch/installer/barch-installer.py "$@"

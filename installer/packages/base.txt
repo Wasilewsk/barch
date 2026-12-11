@@ -8,8 +8,12 @@ amd-ucode
 mkinitcpio
 sudo
 networkmanager
-grub
+parted
 efibootmgr
 dosfstools
 e2fsprogs
 nano
+dialog
+curl
+wget
+rsync

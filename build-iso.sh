@@ -32,7 +32,7 @@ rm -rf "$share/installer" "$share/store"
 cp -r "$root/installer" "$share/installer"
 cp -r "$store" "$share/store"
 chmod 755 "$share/installer/barch-install" \
-          "$share/installer/barch-installer.py" \
+          "$share/installer/barch-installer" \
           "$share/store/barch-store.py" \
           "$share/store/scripts"/*.sh
 chmod 644 "$share/installer/packages"/*.txt "$share/installer/plan.example" \
@@ -40,7 +40,6 @@ chmod 644 "$share/installer/packages"/*.txt "$share/installer/plan.example" \
 
 install -d -m 755 "$profile/airootfs/root"
 chmod 755 "$profile/airootfs/root/customize_airootfs.sh"
-chmod 755 "$profile/airootfs/usr/local/bin/barch-installer"
 
 printf '\n[barch] building the ISO. This takes a while.\n'
 mkarchiso -v -w "$root/work" -o "$root/out" "$profile"

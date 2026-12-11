@@ -1,18 +1,14 @@
 # barch install plan. barch-install reads this file.
-# Write it with mode 600: it holds the user password.
+# Write it with mode 600: it holds the passwords.
 BARCH_DISK=/dev/vda
+BARCH_LAYOUT=single
 BARCH_CONFIRM_ERASE=yes
-BARCH_FIRMWARE=auto
 BARCH_HOSTNAME=barch
 BARCH_TIMEZONE=UTC
 BARCH_USER=user
 BARCH_USER_PASSWORD=change-me
-# BARCH_DESKTOP: gnome, mate or none
-BARCH_DESKTOP=mate
-# BARCH_SCREENREADER: the screen reader for the desktop, orca, linda or none.
-# Fenrir is not a choice: it is on every barch system, and it reads the
-# text console.
-BARCH_SCREENREADER=orca
+BARCH_ROOT_PASSWORD=change-me-too
 BARCH_AUR=no
 BARCH_TEAMTALK=no
 BARCH_STORE=no
+BARCH_SSH=no

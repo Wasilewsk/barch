@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 # barch-install - the install engine of barch.
 #
-# It reads a plan file and installs barch on one disk. It installs only what
-# the plan asks for. It asks no questions: the plan is the answer.
+# The steps are the steps of the Stormux installer (install-stormux): the same
+# parted layouts, the same pacstrap, the same chroot configuration and the same
+# boot loader. A copy of install-stormux sits in installer/stormux/ so the two
+# can be compared.
+#
+# barch-install asks no questions. It reads a plan file, so the dialog
+# interface (barch-installer) and a person at the console use one road.
 #
 #   barch-install --plan FILE
 #   barch-install --check --plan FILE    validate the plan, touch nothing
-#
-# The plan holds the values listed in README.md.
 set -Eeuo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-
-# The package lists and the store live here, or in /usr/share/barch on the
-# live system.
 SHARE=/usr/share/barch
 [ -d "$SHARE/packages" ] || SHARE=$HERE
 
+MOUNT=/mnt
+LOG=/var/log/barch-install.log
 PLAN=""
 CHECK=0
 
-usage() {
-    printf 'usage: %s [--check] --plan FILE\n' "${0##*/}"
-}
+usage() { printf 'usage: %s [--check] --plan FILE\n' "${0##*/}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -33,8 +33,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-say() { printf '\n[barch] %s\n' "$*"; }
-die() { printf '\n[barch] error: %s\n' "$*" >&2; exit 1; }
+say()  { printf '\n[barch] %s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+warn() { printf '[barch] warning: %s\n' "$*" >&2; }
+die()  { printf '\n[barch] error: %s\n' "$*" >&2; exit 1; }
 
 # --- plan ------------------------------------------------------------------
 
@@ -45,82 +47,64 @@ die() { printf '\n[barch] error: %s\n' "$*" >&2; exit 1; }
 . "$PLAN"
 
 : "${BARCH_DISK:?the plan has no BARCH_DISK}"
-BARCH_FIRMWARE=${BARCH_FIRMWARE:-auto}
+BARCH_LAYOUT=${BARCH_LAYOUT:-single}
 BARCH_HOSTNAME=${BARCH_HOSTNAME:-barch}
 BARCH_TIMEZONE=${BARCH_TIMEZONE:-UTC}
 BARCH_USER=${BARCH_USER:-user}
-BARCH_DESKTOP=${BARCH_DESKTOP:-none}
-BARCH_SCREENREADER=${BARCH_SCREENREADER:-none}
+BARCH_ROOT_PASSWORD=${BARCH_ROOT_PASSWORD:-}
 BARCH_AUR=${BARCH_AUR:-no}
 BARCH_TEAMTALK=${BARCH_TEAMTALK:-no}
 BARCH_STORE=${BARCH_STORE:-no}
+BARCH_SSH=${BARCH_SSH:-no}
 BARCH_CONFIRM_ERASE=${BARCH_CONFIRM_ERASE:-no}
 
 [[ $BARCH_DISK =~ ^/dev/[a-zA-Z0-9/]+$ ]] || die "BARCH_DISK is not a disk path: $BARCH_DISK"
-[[ $BARCH_HOSTNAME =~ ^[a-zA-Z0-9-]{1,63}$ ]] || die "BARCH_HOSTNAME is not valid: $BARCH_HOSTNAME"
+[[ $BARCH_HOSTNAME =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$ ]] \
+    || die "BARCH_HOSTNAME is not valid: $BARCH_HOSTNAME"
 [[ $BARCH_TIMEZONE =~ ^[a-zA-Z0-9/_+-]+$ ]] || die "BARCH_TIMEZONE is not valid: $BARCH_TIMEZONE"
 [[ $BARCH_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "BARCH_USER is not a valid user name: $BARCH_USER"
 [ -n "${BARCH_USER_PASSWORD:-}" ] || die "the plan has no BARCH_USER_PASSWORD"
-
-case "$BARCH_DESKTOP" in gnome|mate|none) ;; *) die "BARCH_DESKTOP must be gnome, mate or none" ;; esac
-case "$BARCH_SCREENREADER" in orca|linda|none) ;; *) die "BARCH_SCREENREADER must be orca, linda or none" ;; esac
-case "$BARCH_FIRMWARE" in auto|uefi|bios) ;; *) die "BARCH_FIRMWARE must be auto, uefi or bios" ;; esac
-for v in BARCH_AUR BARCH_TEAMTALK BARCH_STORE BARCH_CONFIRM_ERASE; do
+[ -n "$BARCH_ROOT_PASSWORD" ] || die "the plan has no BARCH_ROOT_PASSWORD"
+case "$BARCH_LAYOUT" in single|separate_home) ;; *) die "BARCH_LAYOUT must be single or separate_home" ;; esac
+for v in BARCH_AUR BARCH_TEAMTALK BARCH_STORE BARCH_SSH BARCH_CONFIRM_ERASE; do
     case "${!v}" in yes|no) ;; *) die "$v must be yes or no" ;; esac
 done
 
-# TeamTalk comes from the AUR, so it needs yay.
 if [ "$BARCH_TEAMTALK" = yes ] && [ "$BARCH_AUR" = no ]; then
     say "TeamTalk needs the AUR. AUR is switched on."
     BARCH_AUR=yes
 fi
 
-if [ "$BARCH_FIRMWARE" = auto ]; then
-    if [ -d /sys/firmware/efi ]; then BARCH_FIRMWARE=uefi; else BARCH_FIRMWARE=bios; fi
-fi
-
-# --- helpers ---------------------------------------------------------------
-
-part() {
-    # part /dev/sda 2 -> /dev/sda2 ; part /dev/nvme0n1 2 -> /dev/nvme0n1p2
-    local disk=$1 num=$2
-    if [[ $disk =~ [0-9]$ ]]; then printf '%sp%s\n' "$disk" "$num"; else printf '%s%s\n' "$disk" "$num"; fi
-}
+if [ -d /sys/firmware/efi ]; then BOOT_MODE=uefi; else BOOT_MODE=bios; fi
 
 packages_of() {
-    # packages_of file -> the package names, one per line, without comments
     local file=$SHARE/packages/$1
     [ -r "$file" ] || die "missing package list: $file"
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' -e 's/[[:space:]]*$//' "$file"
 }
 
-# --- the plan, as barch-install reads it -----------------------------------
-
-DESKTOP_LIST=""
-case "$BARCH_DESKTOP" in
-    gnome) DESKTOP_LIST=desktop-gnome.txt ;;
-    mate) DESKTOP_LIST=desktop-mate.txt ;;
-    none) DESKTOP_LIST="" ;;
-esac
-
-say "Plan:"
-printf '  disk          %s (%s)\n' "$BARCH_DISK" "$BARCH_FIRMWARE"
-printf '  host name     %s\n' "$BARCH_HOSTNAME"
-printf '  time zone     %s\n' "$BARCH_TIMEZONE"
-printf '  user          %s\n' "$BARCH_USER"
-printf '  desktop       %s\n' "$BARCH_DESKTOP"
-printf '  screen reader %s\n' "$BARCH_SCREENREADER"
-printf '  AUR (yay)     %s\n' "$BARCH_AUR"
-printf '  TeamTalk      %s\n' "$BARCH_TEAMTALK"
-printf '  store         %s\n' "$BARCH_STORE"
-PKG_LIST=$(
+PKGS=()
+while IFS= read -r line; do PKGS+=("$line"); done < <(
     packages_of base.txt
     packages_of bundled.txt
     packages_of barch.txt
-    if [ -n "$DESKTOP_LIST" ]; then packages_of "$DESKTOP_LIST"; fi
+    [ "$BARCH_STORE" = yes ] && packages_of store.txt
 )
-printf '  packages      %s packages\n' "$(printf '%s\n' "$PKG_LIST" | wc -l | tr -d ' ')"
-printf '  barch repo    %s(always)\n' "$(packages_of barch.txt | tr '\n' ' ')"
+case "$BOOT_MODE" in
+    bios) PKGS+=(grub) ;;
+    uefi) PKGS+=(efibootmgr) ;;
+esac
+
+say "Plan:"
+printf '  disk          %s (%s, %s)\n' "$BARCH_DISK" "$BOOT_MODE" "$BARCH_LAYOUT"
+printf '  host name     %s\n' "$BARCH_HOSTNAME"
+printf '  time zone     %s\n' "$BARCH_TIMEZONE"
+printf '  user          %s\n' "$BARCH_USER"
+printf '  AUR (yay)     %s\n' "$BARCH_AUR"
+printf '  TeamTalk      %s\n' "$BARCH_TEAMTALK"
+printf '  store         %s\n' "$BARCH_STORE"
+printf '  SSH           %s\n' "$BARCH_SSH"
+printf '  packages      %s\n' "${#PKGS[@]}"
 
 if [ "$CHECK" = 1 ]; then
     say "The plan is valid. Nothing was changed."
@@ -133,279 +117,404 @@ fi
 [ "$BARCH_CONFIRM_ERASE" = yes ] || die "the plan does not confirm the erase of $BARCH_DISK. Set BARCH_CONFIRM_ERASE=yes."
 [ -b "$BARCH_DISK" ] || die "not a block device: $BARCH_DISK"
 command -v pacstrap >/dev/null || die "pacstrap is not there. Run this from the barch live system."
-command -v sgdisk >/dev/null || die "sgdisk is not there. Install gptfdisk."
+command -v parted >/dev/null || die "parted is not there. Install parted."
 
 if lsblk -no MOUNTPOINT "$BARCH_DISK" | grep -qv '^$'; then
     die "$BARCH_DISK has mounted partitions. Unmount them first."
 fi
 
-# --- disk ------------------------------------------------------------------
-
-say "Erasing $BARCH_DISK."
-umount -R /mnt 2>/dev/null || true
-swapoff -a 2>/dev/null || true
-wipefs -a "$BARCH_DISK"
-sgdisk --zap-all "$BARCH_DISK"
-
-if [ "$BARCH_FIRMWARE" = uefi ]; then
-    ESP=$(part "$BARCH_DISK" 1)
-    ROOT=$(part "$BARCH_DISK" 2)
-    sgdisk -n 1:0:+512M -t 1:ef00 -c 1:BARCHESP "$BARCH_DISK"
-    sgdisk -n 2:0:0 -t 2:8300 -c 2:barch "$BARCH_DISK"
-    partprobe "$BARCH_DISK" 2>/dev/null || true
-    udevadm settle
-    mkfs.fat -F 32 -n BARCHESP "$ESP"
-    mkfs.ext4 -F -L barch "$ROOT"
-    mount "$ROOT" /mnt
-    mkdir -p /mnt/boot
-    mount "$ESP" /mnt/boot
-else
-    ROOT=$(part "$BARCH_DISK" 1)
-    sgdisk -n 1:0:+1M -t 1:ef02 -c 1:barchboot "$BARCH_DISK"
-    sgdisk -n 2:0:0 -t 2:8300 -c 2:barch "$BARCH_DISK"
-    partprobe "$BARCH_DISK" 2>/dev/null || true
-    udevadm settle
-    mkfs.ext4 -F -L barch "$ROOT"
-    mount "$ROOT" /mnt
+if ! command -v nm-online >/dev/null || ! nm-online -q -t 5 >/dev/null 2>&1; then
+    warn "the network does not look ready. pacstrap needs it."
 fi
 
-ROOT_UUID=$(blkid -s UUID -o value "$ROOT")
+exec > >(tee -a "$LOG") 2>&1
+say "Install log: $LOG"
+
+CLEANUP=0
+on_exit() {
+    if [ "$CLEANUP" = 1 ]; then
+        warn "unmounting $MOUNT"
+        umount -R "$MOUNT" 2>/dev/null || true
+    fi
+}
+trap on_exit EXIT
+
+# --- disk ------------------------------------------------------------------
+
+part_dev() {
+    # part_dev /dev/sda 2 -> /dev/sda2 ; part_dev /dev/nvme0n1 2 -> /dev/nvme0n1p2
+    local disk=$1 num=$2
+    if [[ $disk =~ (nvme|mmcblk) ]]; then printf '%sp%s\n' "$disk" "$num"
+    else printf '%s%s\n' "$disk" "$num"; fi
+}
+
+disk_size_mib() { echo $(( $(lsblk -bdno SIZE "$1" | head -1) / 1024 / 1024 )); }
+
+step "Erasing $BARCH_DISK and writing the partition table"
+umount -R "$MOUNT" 2>/dev/null || true
+wipefs -af "$BARCH_DISK"
+
+case "$BOOT_MODE:$BARCH_LAYOUT" in
+    uefi:single)
+        parted -s "$BARCH_DISK" mklabel gpt
+        parted -s "$BARCH_DISK" mkpart primary fat32 1MiB 1025MiB
+        parted -s "$BARCH_DISK" set 1 esp on
+        parted -s "$BARCH_DISK" mkpart primary ext4 1025MiB 100%
+        ;;
+    uefi:separate_home)
+        size=$(disk_size_mib "$BARCH_DISK")
+        root=30720
+        [ $(( size * 40 / 100 )) -gt "$root" ] && root=$(( size * 40 / 100 ))
+        max=$(( size - 1025 - 1024 ))
+        [ "$max" -lt 1024 ] && die "the disk is too small for a separate /home partition"
+        [ "$root" -gt "$max" ] && root=$max
+        end=$(( 1025 + root ))
+        parted -s "$BARCH_DISK" mklabel gpt
+        parted -s "$BARCH_DISK" mkpart primary fat32 1MiB 1025MiB
+        parted -s "$BARCH_DISK" set 1 esp on
+        parted -s "$BARCH_DISK" mkpart primary ext4 1025MiB "${end}MiB"
+        parted -s "$BARCH_DISK" mkpart primary ext4 "${end}MiB" 100%
+        ;;
+    bios:single)
+        parted -s "$BARCH_DISK" mklabel msdos
+        parted -s "$BARCH_DISK" mkpart primary ext4 1MiB 100%
+        parted -s "$BARCH_DISK" set 1 boot on
+        ;;
+    bios:separate_home)
+        size=$(disk_size_mib "$BARCH_DISK")
+        root=30720
+        [ $(( size * 40 / 100 )) -gt "$root" ] && root=$(( size * 40 / 100 ))
+        max=$(( size - 1 - 1024 ))
+        [ "$max" -lt 1024 ] && die "the disk is too small for a separate /home partition"
+        [ "$root" -gt "$max" ] && root=$max
+        end=$(( 1 + root ))
+        parted -s "$BARCH_DISK" mklabel msdos
+        parted -s "$BARCH_DISK" mkpart primary ext4 1MiB "${end}MiB"
+        parted -s "$BARCH_DISK" set 1 boot on
+        parted -s "$BARCH_DISK" mkpart primary ext4 "${end}MiB" 100%
+        ;;
+esac
+
+sleep 2
+partprobe "$BARCH_DISK" 2>/dev/null || true
+udevadm settle
+sleep 2
+
+# --- filesystems -----------------------------------------------------------
+
+step "Creating filesystems"
+if [ "$BOOT_MODE" = uefi ]; then
+    ESP=$(part_dev "$BARCH_DISK" 1)
+    ROOT=$(part_dev "$BARCH_DISK" 2)
+    mkfs.vfat -F32 "$ESP"
+else
+    ROOT=$(part_dev "$BARCH_DISK" 1)
+fi
+mkfs.ext4 -F -L barch "$ROOT"
+
+if [ "$BARCH_LAYOUT" = separate_home ]; then
+    if [ "$BOOT_MODE" = uefi ]; then HOME_PART=$(part_dev "$BARCH_DISK" 3)
+    else HOME_PART=$(part_dev "$BARCH_DISK" 2); fi
+    mkfs.ext4 -F -L barchhome "$HOME_PART"
+fi
+
+# --- mount -----------------------------------------------------------------
+
+step "Mounting the new system at $MOUNT"
+mkdir -p "$MOUNT"
+mount "$ROOT" "$MOUNT"
+if [ "$BOOT_MODE" = uefi ]; then
+    mkdir -p "$MOUNT/boot"
+    mount "$ESP" "$MOUNT/boot"
+fi
+if [ "$BARCH_LAYOUT" = separate_home ]; then
+    mkdir -p "$MOUNT/home"
+    mount "$HOME_PART" "$MOUNT/home"
+fi
+CLEANUP=1
 
 # --- base system -----------------------------------------------------------
 
-say "Installing the base system. This takes a while."
-mapfile -t PKGS < <(
-    packages_of base.txt
-    packages_of bundled.txt
-    if [ -n "$DESKTOP_LIST" ]; then packages_of "$DESKTOP_LIST"; fi
-)
-pacstrap -K /mnt "${PKGS[@]}"
+step "Installing the base system. This takes a while."
+pacman -Sy --noconfirm >/dev/null || warn "the package database did not refresh"
+pacstrap -K "$MOUNT" "${PKGS[@]}"
 
-genfstab -U /mnt >> /mnt/etc/fstab
+step "Writing the barch and Stormux repositories into the new system"
+for repo in stormux barch; do
+    grep -q "^\[$repo\]" "$MOUNT/etc/pacman.conf" && continue
+    case "$repo" in
+        stormux) printf '\n[stormux]\nSigLevel = Optional TrustAll\nServer = https://packages.stormux.org/$arch\n' ;;
+        barch)   printf '\n[barch]\nSigLevel = Optional TrustAll\nServer = https://wasilewsk.github.io/barch-repo/x86_64\n' ;;
+    esac >> "$MOUNT/etc/pacman.conf"
+done
 
-# The store and the install engine go into the new system.
-mkdir -p /mnt/usr/share/barch
-cp -r "$SHARE/packages" /mnt/usr/share/barch/
-if [ -d "$SHARE/../store" ]; then
-    cp -r "$SHARE/../store" /mnt/usr/share/barch-store
+genfstab -U "$MOUNT" > "$MOUNT/etc/fstab"
+
+# --- files for the new system ---------------------------------------------
+
+step "Adding the speech, sound and store files to the new system"
+install -d -m 755 "$MOUNT/usr/local/bin" \
+    "$MOUNT/etc/barch" \
+    "$MOUNT/etc/systemd/system/speech-dispatcherd.service.d" \
+    "$MOUNT/etc/systemd/system/fenrirscreenreader.service.d" \
+    "$MOUNT/etc/systemd/system/barch-audio-setup.service.d" \
+    "$MOUNT/root/.config/pulse"
+
+# Unmute the card, keep root's sound server running, and wait for its socket.
+cat > "$MOUNT/usr/local/bin/barch-audio" <<'SCRIPT'
+#!/bin/sh
+# Unmute the sound card, and keep the sound server of root running.
+#
+# Fenrir reads the text console as root. A system with no desktop session has
+# no sound server for root unless root has one of its own. Lingering starts it
+# at boot, and the second socket below is the one the speech daemon uses.
+set -u
+amixer -q sset Master unmute 70% 2>/dev/null || true
+amixer -q sset PCM unmute 70% 2>/dev/null || true
+mkdir -p /var/lib/systemd/linger
+: > /var/lib/systemd/linger/root
+systemctl start "user@0.service" 2>/dev/null || true
+i=0
+while [ $i -lt 20 ]; do
+    [ -S /tmp/pulse.sock ] && exit 0
+    sleep 0.5
+    i=$((i + 1))
+done
+exit 0
+SCRIPT
+chmod 755 "$MOUNT/usr/local/bin/barch-audio"
+
+cat > "$MOUNT/etc/systemd/system/barch-audio-setup.service" <<'UNIT'
+[Unit]
+Description=barch: unmute the sound card and start root's sound server
+After=sound.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-audio
+
+[Install]
+WantedBy=sound.target
+UNIT
+
+# The speech daemon: one fixed socket, and the sound server of root.
+cat > "$MOUNT/etc/systemd/system/speech-dispatcherd.service.d/10-barch.conf" <<'UNIT'
+[Unit]
+After=barch-audio-setup.service
+Wants=barch-audio-setup.service
+
+[Service]
+Environment=HOME=/root
+Environment=PULSE_SERVER=unix:/tmp/pulse.sock
+RuntimeDirectory=speech-dispatcher
+RuntimeDirectoryMode=0755
+Restart=on-failure
+UNIT
+
+cat > "$MOUNT/etc/systemd/system/fenrirscreenreader.service.d/10-barch.conf" <<'UNIT'
+[Unit]
+After=barch-audio-setup.service speech-dispatcherd.service
+Wants=speech-dispatcherd.service
+
+[Service]
+Environment=SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock
+Restart=on-failure
+UNIT
+
+# Root's PipeWire opens a second socket that root programs can reach, and
+# keeps the card awake on a text console. Root has no skeleton of its own, so
+# it gets its own copy. Both are the Stormux way.
+install -d -m 755 "$MOUNT/etc/skel/.config/pipewire/pipewire-pulse.conf.d" \
+    "$MOUNT/etc/skel/.config/wireplumber/main.conf.d" \
+    "$MOUNT/root/.config/pipewire/pipewire-pulse.conf.d" \
+    "$MOUNT/root/.config/wireplumber/main.conf.d"
+cat > "$MOUNT/etc/skel/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf" <<'CONF'
+pulse.properties = {
+    server.address = [
+        "unix:native"
+        "unix:/tmp/pulse.sock"
+    ]
+}
+CONF
+cat > "$MOUNT/etc/skel/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf" <<'CONF'
+monitor.alsa.rules = [
+  {
+    matches = [ { device.name = "~alsa_card.*" } ]
+    actions = { update-props = { session.suspend-timeout-seconds = 0 } }
+  }
+]
+CONF
+
+cp "$MOUNT/etc/skel/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf" \
+    "$MOUNT/root/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf"
+cp "$MOUNT/etc/skel/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf" \
+    "$MOUNT/root/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf"
+
+cat > "$MOUNT/root/.config/pulse/client.conf" <<'CONF'
+default-server = unix:/tmp/pulse.sock
+autospawn = no
+CONF
+
+# Speech Dispatcher speaks through the sound server. The Arch package ships
+# every AddModule line commented out, and a daemon with no module says nothing.
+cat > "$MOUNT/root/speechd-barch.conf" <<'CONF'
+
+# barch: one module, one socket, the sound server of root.
+AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"
+DefaultModule espeak-ng
+CommunicationMethod "unix_socket"
+SocketPath "/run/speech-dispatcher/speechd.sock"
+CONF
+
+# The store, from the live system.
+if [ -d /usr/share/barch/store ]; then
+    cp -r /usr/share/barch/store "$MOUNT/usr/share/barch-store"
+elif [ -d "$HERE/../store" ]; then
+    cp -r "$HERE/../store" "$MOUNT/usr/share/barch-store"
 fi
 
 # --- inside the new system -------------------------------------------------
 
-say "Setting up the new system."
-cat > /mnt/root/barch-setup.sh <<CHROOT
+step "Configuring the new system"
+
+{
+    printf 'BARCH_HOSTNAME=%q\n' "$BARCH_HOSTNAME"
+    printf 'BARCH_TIMEZONE=%q\n' "$BARCH_TIMEZONE"
+    printf 'BARCH_USER=%q\n' "$BARCH_USER"
+    printf 'BARCH_USER_PASSWORD=%q\n' "$BARCH_USER_PASSWORD"
+    printf 'BARCH_ROOT_PASSWORD=%q\n' "$BARCH_ROOT_PASSWORD"
+    printf 'BARCH_SSH=%q\n' "$BARCH_SSH"
+} > "$MOUNT/root/barch-chroot.env"
+chmod 600 "$MOUNT/root/barch-chroot.env"
+
+cat > "$MOUNT/root/barch-chroot.sh" <<'CHROOT'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+. /root/barch-chroot.env
 
-ln -sf /usr/share/zoneinfo/$BARCH_TIMEZONE /etc/localtime
+ln -sf "/usr/share/zoneinfo/$BARCH_TIMEZONE" /etc/localtime
 hwclock --systohc
 
-sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+printf 'en_US.UTF-8 UTF-8\n' > /etc/locale.gen
 locale-gen
-echo 'LANG=en_US.UTF-8' > /etc/locale.conf
+printf 'LANG=en_US.UTF-8\n' > /etc/locale.conf
 
-echo '$BARCH_HOSTNAME' > /etc/hostname
-printf '127.0.1.1\t%s.localdomain\t%s\n' '$BARCH_HOSTNAME' '$BARCH_HOSTNAME' >> /etc/hosts
+printf '%s\n' "$BARCH_HOSTNAME" > /etc/hostname
+cat > /etc/hosts <<HOSTS
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   $BARCH_HOSTNAME.localdomain $BARCH_HOSTNAME
+HOSTS
 
-useradd -m -G wheel -s /bin/bash '$BARCH_USER'
-echo '$BARCH_USER:$BARCH_USER_PASSWORD' | chpasswd
-passwd -l root
+printf 'KEYMAP=us\n' > /etc/vconsole.conf
+
+# The accessibility bus, so a desktop program has something to read.
+cat > /etc/environment <<ENVIRONMENT
+ACCESSIBILITY_ENABLED=1
+GTK_MODULES=gail:atk-bridge
+QT_ACCESSIBILITY=1
+QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+EDITOR=nano
+VISUAL=nano
+ENVIRONMENT
+
+pacman-key --init
+pacman-key --populate archlinux
+
+useradd -m -G wheel,audio,video,network -s /bin/bash "$BARCH_USER"
+printf '%s:%s\n' "$BARCH_USER" "$BARCH_USER_PASSWORD" | chpasswd
+printf 'root:%s\n' "$BARCH_ROOT_PASSWORD" | chpasswd
+
 printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-wheel
 chmod 440 /etc/sudoers.d/10-wheel
 
-systemctl enable NetworkManager
+systemctl enable NetworkManager.service
 systemctl enable fstrim.timer
-systemctl enable systemd-timesyncd
+systemctl enable systemd-timesyncd.service 2>/dev/null || true
 
-# Speech Dispatcher's socket is not enabled by any package, and a screen
-# reader without it says nothing.
-systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
+# The sound server of the user, started at boot even with no login.
+mkdir -p /var/lib/systemd/linger
+: > "/var/lib/systemd/linger/$BARCH_USER"
+systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null || true
 
-# The Arch package ships every AddModule line commented out. Without one,
-# speech-dispatcher has no synthesizer and every screen reader is silent.
-if ! grep -qE '^AddModule "espeak-ng"' /etc/speech-dispatcher/speechd.conf; then
-    { printf 'AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"\n'
-      printf 'DefaultModule espeak-ng\n'
-      cat /etc/speech-dispatcher/speechd.conf; } > /tmp/speechd.conf
-    mv /tmp/speechd.conf /etc/speech-dispatcher/speechd.conf
-fi
-CHROOT
+# Fenrir reads the console; speech-dispatcher turns its text into sound.
+systemctl enable barch-audio-setup.service
+systemctl enable speech-dispatcherd.service 2>/dev/null || true
+systemctl enable fenrirscreenreader.service
 
-case "$BARCH_DESKTOP" in
-    gnome) printf 'systemctl enable gdm\n' >> /mnt/root/barch-setup.sh ;;
-    mate) printf 'systemctl enable lightdm\n' >> /mnt/root/barch-setup.sh ;;
-esac
-
-if [ "$BARCH_SCREENREADER" = linda ]; then
-    cat >> /mnt/root/barch-setup.sh <<'CHROOT'
-# Linda runs through Nix on every distribution for now.
-pacman -S --noconfirm --needed nix at-spi2-core pipewire pipewire-pulse wireplumber
-mkdir -p /etc/nix
-grep -q experimental-features /etc/nix/nix.conf 2>/dev/null || printf 'experimental-features = nix-command flakes\n' >> /etc/nix/nix.conf
-systemctl enable nix-daemon
-CHROOT
-fi
-
-chmod 700 /mnt/root/barch-setup.sh
-arch-chroot /mnt /root/barch-setup.sh
-rm -f /mnt/root/barch-setup.sh
-
-# The barch packages are not choices: Fenrir reads the text console on every
-# barch system. It comes from the barch repository, so add that first.
-say "Installing the barch packages: $(packages_of barch.txt | tr '\n' ' ')"
-if ! grep -q '^\[barch\]' /mnt/etc/pacman.conf; then
-    printf '\n[barch]\nSigLevel = Optional TrustAll\nServer = https://wasilewsk.github.io/barch-repo/x86_64\n' >> /mnt/etc/pacman.conf
-fi
-mapfile -t EXTRA_PKGS < <(packages_of barch.txt)
-arch-chroot /mnt pacman -Syu --noconfirm --needed "${EXTRA_PKGS[@]}"
-arch-chroot /mnt systemctl enable fenrirscreenreader
-arch-chroot /mnt systemctl enable speech-dispatcherd 2>/dev/null || true
-
-# --- sound for the screen readers ------------------------------------------
-
-# Who runs the sound server depends on the choice. With a desktop, it is the
-# user who logs in, and that server opens a second socket that root can reach.
-# Without a desktop, root runs the server itself: Fenrir reads the text console
-# as root, and root has no session of its own.
-install -d -m 755 /mnt/etc/barch /mnt/usr/local/bin
-install -d -m 755 /mnt/etc/systemd/system/speech-dispatcherd.service.d
-install -m 755 "$HERE/audio/barch-audio" /mnt/usr/local/bin/barch-audio
-install -m 644 "$HERE/audio/barch-audio-setup.service" \
-    /mnt/etc/systemd/system/barch-audio-setup.service
-install -m 644 "$HERE/audio/speech-dispatcherd.conf" \
-    /mnt/etc/systemd/system/speech-dispatcherd.service.d/10-barch.conf
-
-if [ "$BARCH_DESKTOP" = none ]; then
-    printf 'console\n' > /mnt/etc/barch/audio-mode
-    PULSE_SERVER_ADDRESS=unix:/run/user/0/pulse/native
+if [ "$BARCH_SSH" = yes ]; then
+    systemctl enable sshd.service
 else
-    printf 'desktop\n' > /mnt/etc/barch/audio-mode
-    PULSE_SERVER_ADDRESS=unix:/tmp/pulse.sock
-
-    USER_HOME=/mnt/home/$BARCH_USER
-    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 \
-        "$USER_HOME/.config/pipewire/pipewire-pulse.conf.d" \
-        "$USER_HOME/.config/wireplumber/main.conf.d"
-    install -o "$BARCH_USER" -g "$BARCH_USER" -m 644 \
-        "$HERE/audio/pipewire-pulse-fenrir.conf" \
-        "$USER_HOME/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf"
-    install -o "$BARCH_USER" -g "$BARCH_USER" -m 644 \
-        "$HERE/audio/wireplumber-no-suspend.conf" \
-        "$USER_HOME/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf"
+    systemctl disable sshd.service 2>/dev/null || true
 fi
 
-# Root programs, and the system speech-dispatcher, read this address.
-printf 'PULSE_SERVER=%s\n' "$PULSE_SERVER_ADDRESS" > /mnt/etc/barch/audio.env
-install -d -m 755 /mnt/root/.config/pulse
-printf 'default-server = %s\nautospawn = no\n' "$PULSE_SERVER_ADDRESS" \
-    > /mnt/root/.config/pulse/client.conf
+# Speech Dispatcher reads the file in order and keeps the last value, so the
+# barch lines go at the end.
+cat /root/speechd-barch.conf >> /etc/speech-dispatcher/speechd.conf
+rm -f /root/speechd-barch.conf
 
-arch-chroot /mnt systemctl enable barch-audio-setup.service
-arch-chroot /mnt systemctl --global enable pipewire.socket pipewire-pulse.socket \
-    wireplumber.service 2>/dev/null || true
+# Fenrir reads the keyboard through /dev/uinput, which needs its module.
+printf 'uinput\n' > /etc/modules-load.d/uinput.conf
 
-# A login screen that asks for a password is no use to a blind user: the
-# screen reader starts after the login. The installer asked for the password
-# already, so the session starts by itself.
-if [ "$BARCH_DESKTOP" != none ]; then
-    arch-chroot /mnt groupadd -r autologin 2>/dev/null || true
-    arch-chroot /mnt gpasswd -a "$BARCH_USER" autologin >/dev/null 2>&1 || true
-    if [ "$BARCH_DESKTOP" = mate ]; then
-        install -d -m 755 /mnt/etc/lightdm
-        printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\nautologin-session=mate\nuser-session=mate\n' \
-            "$BARCH_USER" > /mnt/etc/lightdm/lightdm.conf
-    else
-        install -d -m 755 /mnt/etc/gdm
-        printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' \
-            "$BARCH_USER" > /mnt/etc/gdm/custom.conf
-    fi
-fi
+# No login screen, no password field: the console is the system.
+systemctl set-default multi-user.target
+CHROOT
+chmod 700 "$MOUNT/root/barch-chroot.sh"
+arch-chroot "$MOUNT" /root/barch-chroot.sh
+rm -f "$MOUNT/root/barch-chroot.sh" "$MOUNT/root/barch-chroot.env"
 
 # --- the choices that need a user, or the network --------------------------
 
-as_user() {
-    # Run a shell command in the new system as the new user.
-    arch-chroot /mnt su - "$BARCH_USER" -c "$1"
-}
+as_user() { arch-chroot "$MOUNT" su - "$BARCH_USER" -c "$1"; }
 
 if [ "$BARCH_AUR" = yes ]; then
-    say "Installing yay, the AUR helper."
-    arch-chroot /mnt pacman -S --noconfirm --needed base-devel git
+    step "Installing yay, the AUR helper"
+    arch-chroot "$MOUNT" pacman -S --noconfirm --needed base-devel git
     as_user 'git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin &&
-             cd /tmp/yay-bin &&
-             makepkg -si --noconfirm &&
-             rm -rf /tmp/yay-bin'
+             cd /tmp/yay-bin && makepkg -si --noconfirm && rm -rf /tmp/yay-bin'
 fi
 
 if [ "$BARCH_TEAMTALK" = yes ]; then
-    say "Installing TeamTalk from the AUR."
+    step "Installing TeamTalk from the AUR"
     as_user 'yay -S --noconfirm --needed teamtalk-client-source'
 fi
 
-if [ "$BARCH_SCREENREADER" = linda ]; then
-    say "Installing Linda. It builds now, so this is silent and slow."
-    as_user 'nix profile install github:Mudb0y/linda'
-
-    if [ "$BARCH_DESKTOP" = gnome ]; then
-        say "Installing linda-keyd, for keys in a Wayland session."
-        arch-chroot /mnt bash -c '
-            curl -fLo /tmp/linda-keyd.pkg.tar.zst \
-              https://github.com/Mudb0y/linda/releases/download/linda-keyd/linda-keyd-x86_64.pkg.tar.zst &&
-            pacman -U --noconfirm /tmp/linda-keyd.pkg.tar.zst &&
-            systemctl enable linda-keyd &&
-            rm -f /tmp/linda-keyd.pkg.tar.zst'
-    fi
-
-    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 "/mnt/home/$BARCH_USER/.config/autostart"
-    cat > "/mnt/home/$BARCH_USER/.config/autostart/linda.desktop" <<ENTRY
-[Desktop Entry]
-Type=Application
-Name=Linda
-Exec=/home/$BARCH_USER/.nix-profile/bin/linda
-ENTRY
-    chown "$BARCH_USER:$BARCH_USER" "/mnt/home/$BARCH_USER/.config/autostart/linda.desktop"
-fi
-
-if [ "$BARCH_SCREENREADER" = orca ]; then
-    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 "/mnt/home/$BARCH_USER/.config/autostart"
-    printf '[Desktop Entry]\nType=Application\nName=Orca\nExec=orca --replace\n' \
-        > "/mnt/home/$BARCH_USER/.config/autostart/orca.desktop"
-    chown "$BARCH_USER:$BARCH_USER" "/mnt/home/$BARCH_USER/.config/autostart/orca.desktop"
-fi
-
 if [ "$BARCH_STORE" = yes ]; then
-    say "Installing the store."
-    mapfile -t STORE_PKGS < <(packages_of store.txt)
-    arch-chroot /mnt pacman -S --noconfirm --needed "${STORE_PKGS[@]}"
-    if [ -f /mnt/usr/share/barch-store/barch-store.py ]; then
-        install -Dm755 /mnt/usr/share/barch-store/barch-store.py /mnt/usr/bin/barch-store
-    else
-        as_user 'git clone https://github.com/barch/store /tmp/barch-store &&
-                 sudo install -Dm755 /tmp/barch-store/barch-store.py /usr/bin/barch-store &&
-                 sudo cp -r /tmp/barch-store/index.json /tmp/barch-store/scripts /usr/share/barch-store/ &&
-                 rm -rf /tmp/barch-store'
+    step "Installing the store"
+    if [ -f "$MOUNT/usr/share/barch-store/barch-store.py" ]; then
+        install -Dm755 "$MOUNT/usr/share/barch-store/barch-store.py" "$MOUNT/usr/bin/barch-store"
     fi
 fi
 
 # --- boot ------------------------------------------------------------------
 
-if [ "$BARCH_FIRMWARE" = uefi ]; then
-    say "Installing systemd-boot."
-    arch-chroot /mnt bootctl install
-    cat > /mnt/boot/loader/entries/barch.conf <<ENTRY
+if [ "$BOOT_MODE" = uefi ]; then
+    step "Installing systemd-boot"
+    arch-chroot "$MOUNT" bootctl install
+    ROOT_UUID=$(blkid -s UUID -o value "$ROOT")
+    cat > "$MOUNT/boot/loader/loader.conf" <<'LOADER'
+default barch.conf
+timeout 3
+console-mode max
+editor no
+LOADER
+    cat > "$MOUNT/boot/loader/entries/barch.conf" <<ENTRY
 title   barch
 linux   /vmlinuz-linux
 initrd  /initramfs-linux.img
-options root=UUID=$ROOT_UUID rw quiet
+options root=UUID=$ROOT_UUID rw
 ENTRY
-    printf 'default barch.conf\ntimeout 3\n' > /mnt/boot/loader/loader.conf
 else
-    say "Installing GRUB."
-    arch-chroot /mnt grub-install --target=i386-pc "$BARCH_DISK"
-    arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+    step "Installing GRUB"
+    arch-chroot "$MOUNT" grub-install --target=i386-pc "$BARCH_DISK"
+    arch-chroot "$MOUNT" grub-mkconfig -o /boot/grub/grub.cfg
 fi
 
+step "Unmounting"
 sync
-umount -R /mnt
+umount -R "$MOUNT"
+CLEANUP=0
 
 say "barch is installed on $BARCH_DISK. Remove the live medium and reboot."

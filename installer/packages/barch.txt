@@ -1,4 +1,7 @@
-# Packages from the barch repository. They are on every barch system,
-# not a choice: Fenrir is the screen reader of the text console, and the
-# first thing that tells a blind user whether sound works.
+# Packages from the Stormux repository. They are on every barch system, not a
+# choice: Fenrir is the screen reader of the text console, and it is the first
+# thing that tells a blind user whether sound works.
+#
+# barch does not build Fenrir. The package comes from the Stormux repository,
+# which is the package Stormux builds and tests.
 fenrir

@@ -14,7 +14,7 @@ jobs:
 
       - name: Shell syntax
         run: |
-          git ls-files '*.sh' 'installer/barch-install' 'iso/airootfs/usr/local/bin/*' > /tmp/shell-files
+          git ls-files '*.sh' 'installer/barch-install' 'installer/barch-installer' 'iso/airootfs/usr/local/bin/*' > /tmp/shell-files
           while read -r file; do
             echo "bash -n $file"
             bash -n "$file"
@@ -29,19 +29,14 @@ jobs:
             shellcheck --severity=error --external-sources "$file"
           done < /tmp/shell-files
 
-      - name: Python
-        run: |
-          python3 -m py_compile installer/barch-installer.py
-          find . -name __pycache__ -prune -exec rm -rf {} +
-
       - name: Engine accepts the example plan
         run: bash installer/barch-install --check --plan installer/plan.example
 
-      - name: Engine refuses a plan with an unknown desktop
+      - name: Engine refuses a plan with an unknown layout
         run: |
-          sed 's/^BARCH_DESKTOP=mate/BARCH_DESKTOP=kde/' installer/plan.example > /tmp/bad-plan
+          sed 's/^BARCH_LAYOUT=single/BARCH_LAYOUT=kde/' installer/plan.example > /tmp/bad-plan
           if bash installer/barch-install --check --plan /tmp/bad-plan; then
-            echo "::error::the engine accepted an unknown desktop"
+            echo "::error::the engine accepted an unknown layout"
             exit 1
           fi
 
@@ -61,6 +56,18 @@ jobs:
             test "$count" -gt 0
           done
 
+      - name: The installer is the console one
+        run: |
+          for file in installer/barch-install installer/barch-installer; do
+            test -f "$file" || { echo "::error::missing $file"; exit 1; }
+          done
+          grep -q 'dialog --backtitle' installer/barch-installer \
+            || { echo "::error::the interface does not use dialog"; exit 1; }
+          grep -q 'python' installer/barch-installer \
+            && { echo "::error::the interface still needs Python"; exit 1; }
+          test ! -e installer/barch-installer.py \
+            || { echo "::error::the GTK installer is still there"; exit 1; }
+
       - name: The ISO profile has the files archiso needs
         run: |
           for file in iso/profiledef.sh iso/packages.x86_64 iso/pacman.conf \
@@ -68,7 +75,7 @@ jobs:
                       iso/syslinux/syslinux.cfg iso/efiboot/loader/loader.conf; do
             test -f "$file" || { echo "::error::missing $file"; exit 1; }
           done
-          for entry in 01-barch-linux 02-barch-speech-linux 03-barch-text-linux 04-barch-nofenrir-linux; do
+          for entry in 01-barch-linux 02-barch-text-linux; do
             test -f "iso/efiboot/loader/entries/$entry.conf" \
               || { echo "::error::missing boot entry $entry"; exit 1; }
           done
@@ -78,6 +85,23 @@ jobs:
           kernels=$(grep -c '%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux' iso/syslinux/syslinux.cfg)
           test "$labels" -eq "$kernels" \
             || { echo "::error::$labels syslinux labels but $kernels kernel lines"; exit 1; }
-          # Every boot entry must name a kernel path that archiso fills in.
           grep -q '%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux' iso/syslinux/syslinux.cfg \
             || { echo "::error::syslinux.cfg has no linux line"; exit 1; }
+
+      - name: The live system has no desktop
+        run: |
+          for gone in mate mate-extra orca gtk4 python-gobject xorg-server; do
+            if grep -qx "$gone" iso/packages.x86_64; then
+              echo "::error::$gone is still on the live system"
+              exit 1
+            fi
+          done
+          test ! -e iso/airootfs/usr/local/bin/barch-desktop \
+            || { echo "::error::the desktop starter is still there"; exit 1; }
+
+      - name: Fenrir comes from the Stormux repository
+        run: |
+          grep -q '^\[stormux\]' iso/pacman.conf \
+            || { echo "::error::the live system has no Stormux repository"; exit 1; }
+          test ! -d packaging/fenrir \
+            || { echo "::error::the custom Fenrir package is still there"; exit 1; }

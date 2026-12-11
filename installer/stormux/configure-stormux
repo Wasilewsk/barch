@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+
+trap cleanup EXIT
+cleanup() {
+    echo "Thank you for choosing Stormux!"
+}
+
+# Volume calibration is now handled in stormux_first_boot.sh
+
+export DIALOGOPTS='--insecure --no-lines --visit-items'
+
+set_timezone() {
+    # Get the list of timezones
+    mapfile -t regions < <(timedatectl --no-pager list-timezones | cut -d '/' -f1 | sort -u)
+
+    # Use the same text twice here and just hide the tag field.
+        # shellcheck disable=SC2046
+        region=$(dialog --backtitle "Please select your Region" \
+                --no-tags \
+                --menu "Use up and down arrows or page-up and page-down to navigate the list, and press 'Enter' to make your selection." 0 0 0 \
+                $(for i in "${regions[@]}" ; do echo "$i";echo "$i";done) --stdout)
+
+
+    mapfile -t cities < <(timedatectl --no-pager list-timezones | grep "$region" | cut -d '/' -f2 | sort -u)
+
+    # Use the same text twice here and just hide the tag field.
+        # shellcheck disable=SC2046
+        city=$(dialog --backtitle "Please select a city near you" \
+                --no-tags \
+                --menu "Use up and down arrow or page-up and page-down to navigate the list." 0 0 10 \
+                $(for i in "${cities[@]}" ; do echo "$i";echo "$i";done) --stdout)
+
+    # Set the timezone
+    if [[ -f /etc/localtime ]]; then
+        rm /etc/localtime
+    fi
+    ln -sf /usr/share/zoneinfo/"${region}"/"${city}" /etc/localtime
+    timedatectl set-ntp true
+}
+
+configure_fenrir() {
+    local keyboardLayout="desktop" answer configPath tempPath serviceAction="start"
+    configPath="/etc/fenrirscreenreader/settings/settings.toml"
+    # A manual rerun must also apply the newly selected launch-time layout.
+    if systemctl is-active --quiet fenrirscreenreader.service; then
+        serviceAction="restart"
+    fi
+
+    # Reload the default engine selected before this script was started.
+    killall speech-dispatcher 2>/dev/null || true
+    while true; do
+        echo "Would you like to switch Fenrir to laptop layout? [y/N]"
+        spd-say -w "Would you like to switch Fenrir to laptop layout? Press y for yes or n for no, followed by Enter. Press Enter for desktop layout."
+        read -r answer || return 1
+        case "${answer,,}" in
+            y|yes) keyboardLayout="laptop"; break ;;
+            n|no|"") break ;;
+        esac
+    done
+
+    tempPath="$(mktemp "${configPath}.stormux.XXXXXX")" || return 1
+    if ! cp --preserve=mode,ownership "$configPath" "$tempPath" || ! awk -v layout="$keyboardLayout" '
+        /^[[:space:]]*\[/ { inKeyboard = ($0 ~ /^[[:space:]]*\[keyboard\][[:space:]]*(#.*)?$/) }
+        inKeyboard && /^[[:space:]]*layout[[:space:]]*=/ {
+            if (sub(/=[[:space:]]*("[^"]*"|\047[^\047]*\047)/, "= \"" layout "\"")) {
+                changed++
+            }
+        }
+        { print }
+        END { if (changed != 1) exit 1 }
+    ' "$configPath" > "$tempPath" || ! fenrir --config "$tempPath" --check-config; then
+        rm -f "$tempPath"
+        echo "Could not configure Fenrir. The original settings were preserved."
+        spd-say -w "Could not configure Fenrir. The original settings were preserved."
+        return 1
+    fi
+    if ! mv -f "$tempPath" "$configPath"; then
+        rm -f "$tempPath"
+        return 1
+    fi
+    if ! systemctl "$serviceAction" fenrirscreenreader.service; then
+        echo "Fenrir could not start. Check journalctl -u fenrirscreenreader.service."
+        spd-say -w "Fenrir could not start. Check the screen reader service log."
+        return 1
+    fi
+}
+
+configure_fenrir || exit 1
+
+clear
+echo "Hello, and welcome to Stormux!"
+echo "Let's get you set up. Please press enter to continue."
+read -r
+
+if ! ping -c1 stormux.org &> /dev/null ; then
+    echo "No internet connection detected. Press enter to open NetworkManager."
+    read -r
+    echo "setting set reading#mode=highlight" | socat - UNIX-CLIENT:/tmp/fenrirscreenreader-daemon.sock
+    nmtui-connect
+    echo "setting set reading#mode=cursor" | socat - UNIX-CLIENT:/tmp/fenrirscreenreader-daemon.sock
+fi
+# Check for internet connectivity
+if ping -qc1 -W 1 stormux.org &> /dev/null; then
+    echo "Updating the clock to prevent certificate errors..."
+    # Get current date and time
+    date_time=$(curl -s http://worldtimeapi.org/api/ip | grep -oP '(?<="datetime":")[^"]*')
+    echo "Current date and time: $date_time"
+    # set date and time
+    date -s "$date_time"
+    set_timezone
+else
+    echo "Please connect to the internet and run ${0##*/} again."
+    exit 1
+fi
+
+echo
+read -rp "Would you like to run the Stormux installer? [y/N]: " answer
+answer="${answer:0:1}"
+if [[ "${answer,,}" == "y" ]]; then
+    install-stormux
+else
+    echo
+    echo "To run the Stormux installer, type install-stormux"
+    echo
+    exit 0
+fi
