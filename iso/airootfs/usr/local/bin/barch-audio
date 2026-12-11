@@ -1,25 +1,18 @@
 #!/bin/sh
-# Set up sound for the live session.
+# Set up sound for the live system.
 #
-# The order follows the Stormux live system, which speaks on real hardware
-# and in virtual machines:
-#   1. let the user audio server start, because Fenrir and Orca talk to it
-#   2. unmute the mixer, because a muted card and a broken reader sound the same
+# The live system speaks through ALSA, straight to the sound card: speech goes
+# out with speech-dispatcher and with espeak-ng, and both open the card. There
+# is no sound server, so nothing else holds the card and nothing can be silent
+# because a socket is missing. GRML and TalkingArch, the live systems that
+# speak, work the same way.
 #
+# The one job here is the mixer. A muted card and a broken reader sound the
+# same, so the mixer is set to a level where speech is audible.
 set -u
 
 alsactl init >/dev/null 2>&1 || true
 
-# PipeWire runs for a user, not for the system. The live session is root.
-if [ "$(id -u)" -eq 0 ]; then
-    loginctl enable-linger root 2>/dev/null || true
-    XDG_RUNTIME_DIR=/run/user/0 systemctl --user enable --now \
-        pipewire.service pipewire-pulse.service wireplumber.service \
-        >/dev/null 2>&1 || true
-    sleep 2
-fi
-
-amixer -q set Master 70% unmute 2>/dev/null || true
-amixer -q set PCM 70% unmute 2>/dev/null || true
-amixer -q set Speaker 70% unmute 2>/dev/null || true
-amixer -q set Headphone 70% unmute 2>/dev/null || true
+for control in Master PCM Speaker Headphone; do
+    amixer -q set "$control" 70% unmute 2>/dev/null || true
+done

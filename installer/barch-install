@@ -261,6 +261,66 @@ arch-chroot /mnt pacman -Syu --noconfirm --needed "${EXTRA_PKGS[@]}"
 arch-chroot /mnt systemctl enable fenrirscreenreader
 arch-chroot /mnt systemctl enable speech-dispatcherd 2>/dev/null || true
 
+# --- sound for the screen readers ------------------------------------------
+
+# Who runs the sound server depends on the choice. With a desktop, it is the
+# user who logs in, and that server opens a second socket that root can reach.
+# Without a desktop, root runs the server itself: Fenrir reads the text console
+# as root, and root has no session of its own.
+install -d -m 755 /mnt/etc/barch /mnt/usr/local/bin
+install -d -m 755 /mnt/etc/systemd/system/speech-dispatcherd.service.d
+install -m 755 "$HERE/audio/barch-audio" /mnt/usr/local/bin/barch-audio
+install -m 644 "$HERE/audio/barch-audio-setup.service" \
+    /mnt/etc/systemd/system/barch-audio-setup.service
+install -m 644 "$HERE/audio/speech-dispatcherd.conf" \
+    /mnt/etc/systemd/system/speech-dispatcherd.service.d/10-barch.conf
+
+if [ "$BARCH_DESKTOP" = none ]; then
+    printf 'console\n' > /mnt/etc/barch/audio-mode
+    PULSE_SERVER_ADDRESS=unix:/run/user/0/pulse/native
+else
+    printf 'desktop\n' > /mnt/etc/barch/audio-mode
+    PULSE_SERVER_ADDRESS=unix:/tmp/pulse.sock
+
+    USER_HOME=/mnt/home/$BARCH_USER
+    install -d -o "$BARCH_USER" -g "$BARCH_USER" -m 755 \
+        "$USER_HOME/.config/pipewire/pipewire-pulse.conf.d" \
+        "$USER_HOME/.config/wireplumber/main.conf.d"
+    install -o "$BARCH_USER" -g "$BARCH_USER" -m 644 \
+        "$HERE/audio/pipewire-pulse-fenrir.conf" \
+        "$USER_HOME/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf"
+    install -o "$BARCH_USER" -g "$BARCH_USER" -m 644 \
+        "$HERE/audio/wireplumber-no-suspend.conf" \
+        "$USER_HOME/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf"
+fi
+
+# Root programs, and the system speech-dispatcher, read this address.
+printf 'PULSE_SERVER=%s\n' "$PULSE_SERVER_ADDRESS" > /mnt/etc/barch/audio.env
+install -d -m 755 /mnt/root/.config/pulse
+printf 'default-server = %s\nautospawn = no\n' "$PULSE_SERVER_ADDRESS" \
+    > /mnt/root/.config/pulse/client.conf
+
+arch-chroot /mnt systemctl enable barch-audio-setup.service
+arch-chroot /mnt systemctl --global enable pipewire.socket pipewire-pulse.socket \
+    wireplumber.service 2>/dev/null || true
+
+# A login screen that asks for a password is no use to a blind user: the
+# screen reader starts after the login. The installer asked for the password
+# already, so the session starts by itself.
+if [ "$BARCH_DESKTOP" != none ]; then
+    arch-chroot /mnt groupadd -r autologin 2>/dev/null || true
+    arch-chroot /mnt gpasswd -a "$BARCH_USER" autologin >/dev/null 2>&1 || true
+    if [ "$BARCH_DESKTOP" = mate ]; then
+        install -d -m 755 /mnt/etc/lightdm
+        printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\nautologin-session=mate\nuser-session=mate\n' \
+            "$BARCH_USER" > /mnt/etc/lightdm/lightdm.conf
+    else
+        install -d -m 755 /mnt/etc/gdm
+        printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' \
+            "$BARCH_USER" > /mnt/etc/gdm/custom.conf
+    fi
+fi
+
 # --- the choices that need a user, or the network --------------------------
 
 as_user() {

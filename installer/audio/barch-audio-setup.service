@@ -1,0 +1,14 @@
+[Unit]
+Description=barch: sound ready for the screen readers
+Documentation=https://github.com/Wasilewsk/barch
+# Wait until the sound hardware is there.
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service sound.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-audio
+
+[Install]
+WantedBy=sound.target

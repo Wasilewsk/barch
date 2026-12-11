@@ -55,6 +55,7 @@ installer/
   barch-install               install engine (bash), reads a plan file
   plan.example                example plan file
   packages/*.txt              package lists, one package per line
+  audio/                      sound, speech and PipeWire files for the new system
 ```
 
 `store/`, `packaging/` and `repo/` are repositories of their own. They are
@@ -93,6 +94,72 @@ BARCH_SCREENREADER=orca       orca, linda or none (Fenrir is always there)
 BARCH_AUR=no
 BARCH_TEAMTALK=no
 BARCH_STORE=no
+```
+
+## Sound and screen readers on an installed system
+
+The live system speaks through ALSA. An installed system is different: it
+keeps running, it has a desktop or a console, and a sound server is part of it.
+
+### Who runs the sound server
+
+`barch-install` writes the answer to `/etc/barch/audio-mode` and the server
+address to `/etc/barch/audio.env`:
+
+| Choice | `audio-mode` | Sound server | Address in `audio.env` |
+| --- | --- | --- | --- |
+| `BARCH_DESKTOP=none` | `console` | root, started by `barch-audio-setup.service` and kept by linger | `unix:/run/user/0/pulse/native` |
+| `BARCH_DESKTOP=mate` or `gnome` | `desktop` | the user who logs in, with PipeWire | `unix:/tmp/pulse.sock` |
+
+A console system has no user session, and Fenrir reads the text console as
+root. So root gets a sound server of its own, started at boot. A desktop
+system already has one, in the session of the user. It also opens a second
+socket at `/tmp/pulse.sock`, because root cannot reach the user's own socket.
+That second socket is the Stormux way, and so is the file that keeps the sound
+card awake when you switch to a text console.
+
+### Fenrir
+
+Fenrir reads tty1 to tty6, as root, through `speech-dispatcherd`. That daemon
+is enabled on every installed system, and it reads its server address from
+`/etc/barch/audio.env`. It also needs the `espeak-ng` module: the Arch package
+ships every `AddModule` line commented out, and `barch-install` adds the line.
+
+Files in the new system:
+
+| File | What it does |
+| --- | --- |
+| `/usr/local/bin/barch-audio` | Unmute the mixer. On a console system, start root's sound server and wait for its socket |
+| `/etc/systemd/system/barch-audio-setup.service` | Runs that script at boot |
+| `/etc/barch/audio.env` | `PULSE_SERVER` for root programs |
+| `/etc/barch/audio-mode` | `console` or `desktop` |
+| `/etc/systemd/system/speech-dispatcherd.service.d/10-barch.conf` | Speech starts after sound, and uses `audio.env` |
+| `/root/.config/pulse/client.conf` | The same address, for root programs that start by hand |
+| `~user/.config/pipewire/pipewire-pulse.conf.d/50-fenrir-console.conf` | The `/tmp/pulse.sock` socket, and a latency fix for speech-dispatcher |
+| `~user/.config/wireplumber/main.conf.d/50-fenrir-no-suspend.conf` | Keep the card awake on a text console |
+
+### Orca and PipeWire
+
+Orca talks to a speech-dispatcher of its own user, which talks to the PipeWire
+of that user. Every barch system installs `pipewire`, `pipewire-pulse`,
+`wireplumber`, `espeak-ng`, `speech-dispatcher` and `alsa-utils`, because
+`bundled.txt` lists them. `barch-install` also enables `speech-dispatcher.socket`
+for every user, and turns PipeWire's user units on, so the session has a sound
+server before Orca starts.
+
+Orca starts by itself through `~user/.config/autostart/orca.desktop`. On a
+desktop choice the session also starts by itself: the user goes in the group
+`autologin`, and `lightdm.conf` or `gdm/custom.conf` names the user. A login
+screen with a password field would leave a blind user without a reader.
+
+To check Orca and PipeWire on an installed system:
+
+```sh
+systemctl --user status pipewire pipewire-pulse wireplumber
+pactl info                 should name a server
+spd-say "test"             speech-dispatcher without Orca
+espeak-ng "test"           the synthesizer alone
+systemctl status speech-dispatcherd
 ```
 
 ## Build the live ISO
@@ -221,7 +288,7 @@ live systems do:
 | `etc/vconsole.conf` | `us_alt` keymap |
 | `getty@tty1.service.d/autologin.conf` | The same agetty line Stormux uses: root on tty1, no password |
 | No display manager | The desktop starts from the tty2 console, so there is no password screen. Stormux has no display manager either |
-| `barch-audio-setup.service` | Sound setup in the order Stormux uses: start the user audio server, then unmute at 70% |
+| `barch-audio-setup.service` | Unmute the mixer at 70% before any reader tries to talk. The live system has no sound server, so this is the only sound setup |
 | `fenrirscreenreader.service.d/10-barch.conf` | Fenrir waits for sound, and keeps the package's `Wants=speech-dispatcherd.service` |
 | `speech-dispatcherd.service.d/10-barch.conf` | Speech starts after the sound card is ready and unmuted |
 | Masked `systemd-firstboot.service` | No text questions before the desktop |
