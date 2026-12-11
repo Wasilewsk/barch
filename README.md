@@ -35,9 +35,9 @@ Some programs are bundled with every barch system. They are not choices:
 - `installer/packages/bundled.txt`: a browser, sound, a text editor, archive
 tools and a terminal.
 - `installer/packages/barch.txt`: Fenrir, the console screen reader. It is on
-every system and on the live ISO. Press Ctrl+Alt+F2 and Fenrir tells you at
-once whether the sound card works, which makes it the easiest test and the
-easiest way to find a fault.
+every system and on the live ISO. Ctrl+Alt+F1 is the text console, where
+Fenrir speaks, and it tells you at once whether the sound card works. That
+makes it the easiest test and the easiest way to find a fault.
 - Orca is on every desktop, next to Fenrir.
 
 ## Layout
@@ -119,6 +119,9 @@ The live system speaks from boot. Fenrir, the console screen reader, is on
 from early boot, so a blind user hears the system before the desktop is up.
 If the desktop starts, Orca takes over and the installer opens full screen.
 
+Fenrir talks through speech-dispatcher, and speech-dispatcher talks straight
+to the sound card through ALSA. See [How the live system speaks](#how-the-live-system-speaks).
+
 ### The four boot menu entries
 
 | Key | Entry | What it starts |
@@ -141,7 +144,7 @@ after the boot, and it logs in as root on tty1 with no password.
 2. Boot entry 3. Listen for "barch live system is up. The text console is
    ready. Sound works." If you hear it, sound works and the fault is above
    sound: Fenrir, speech-dispatcher or the desktop.
-3. Fenrir speaks in the text console at any time: press Ctrl+Alt+F2.
+3. Fenrir speaks in the text console at any time: press Ctrl+Alt+F1.
 
 Fenrir key commands: Insert (or Caps Lock) with F1 reads the screen, Insert+
 Up and Insert+Down move by line, Insert+Q quits Fenrir, Insert+F2 passes the
@@ -178,17 +181,38 @@ a console you can read. A boot that repeats the same text stops by itself.
 
 The live system has no display manager, so there is no login screen and no
 password field. The desktop starts on tty2 from a console login that needs no
-password, the same way the Stormux live system starts. tty1 stays a text
-console with Fenrir: press Ctrl+Alt+F1.
+password, the same way the Stormux console starts. tty1 stays a text console
+with Fenrir: press Ctrl+Alt+F1.
 
 The root password is `barch`. It works on tty3 and up, for a console that
 does not log in by itself.
 
+### How the live system speaks
+
+The chain is short, and every link is a file in this repository:
+
+1. `fenrirscreenreader.service` starts Fenrir on tty1. The package unit wants
+   `speech-dispatcherd.service`, and the barch drop-in keeps that line. An
+   earlier drop-in cleared it, and Fenrir had no voice at all.
+2. `speech-dispatcherd` turns text into sound with the `espeak-ng` module. The
+   Arch package ships every `AddModule` line commented out, and a daemon with
+   no module says nothing. `customize_airootfs.sh` adds
+   `AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"` and
+   `DefaultModule espeak-ng`.
+3. Sound goes to ALSA, not to a sound server: `AudioOutputMethod "alsa"`. A
+   live system is root on a text console, with no user session, so it has no
+   PipeWire or PulseAudio server of its own. GRML and TalkingArch, the live
+   systems that speak, also send `espeak` straight to ALSA.
+
+Fenrir's own sound icons use ALSA too (`driver = "alsa"`). Orca uses the same
+speech-dispatcher and the same module, so the desktop has the same three files
+behind it.
+
 ### What comes from Stormux
 
-Stormux is an Arch-based distro for blind users, and its live ISO speaks on
-real hardware and in virtual machines. barch copies its proven files, so the
-live system has fewer of our own guesses:
+Stormux is an Arch-based distro for blind users. It is an installed console
+system, not a live system, so barch copies its proven files and speaks the way
+live systems do:
 
 | File | What it does |
 | --- | --- |
@@ -198,7 +222,8 @@ live system has fewer of our own guesses:
 | `getty@tty1.service.d/autologin.conf` | The same agetty line Stormux uses: root on tty1, no password |
 | No display manager | The desktop starts from the tty2 console, so there is no password screen. Stormux has no display manager either |
 | `barch-audio-setup.service` | Sound setup in the order Stormux uses: start the user audio server, then unmute at 70% |
-| `fenrirscreenreader.service.d/10-barch.conf` | Fenrir waits for sound. It starts its own speech-dispatcher, so the live system needs no system speech service |
+| `fenrirscreenreader.service.d/10-barch.conf` | Fenrir waits for sound, and keeps the package's `Wants=speech-dispatcherd.service` |
+| `speech-dispatcherd.service.d/10-barch.conf` | Speech starts after the sound card is ready and unmuted |
 | Masked `systemd-firstboot.service` | No text questions before the desktop |
 | Disabled `systemd-networkd` | NetworkManager is the network on the live system |
 | No account files in the profile | The packages provide complete `passwd`, `group`, `shadow` and `gshadow` |

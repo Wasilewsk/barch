@@ -43,9 +43,43 @@ rm -f /etc/systemd/system/display-manager.service
 # before anything tries to talk.
 systemctl enable barch-audio-setup.service
 
+# Speech goes straight to the sound card, through ALSA.
+#
+# A live system is root on a text console. It has no desktop session, so there
+# is no PipeWire or PulseAudio server of its own. Speech Dispatcher speaks
+# through PulseAudio unless the config says otherwise, and with no server to
+# talk to it is silent. GRML and TalkingArch, the live systems that speak, talk
+# to ALSA the same way. Fenrir's own sounds use ALSA too.
+if ! grep -q 'barch: speak through ALSA' /etc/speech-dispatcher/speechd.conf; then
+    {
+        printf '# barch: speak through ALSA\n'
+        printf '# No sound server on the live system. This is the line that makes\n'
+        printf '# the console talk.\n'
+        printf 'AudioOutputMethod "alsa"\n'
+        printf 'AudioALSADevice "default"\n'
+        # The Arch package ships no AddModule line, so name the one module that
+        # is installed with espeak-ng, the synthesizer every barch image carries.
+        if ! grep -qE '^AddModule "espeak-ng"' /etc/speech-dispatcher/speechd.conf; then
+            printf 'AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"\n'
+        fi
+        printf 'DefaultModule espeak-ng\n'
+        printf '\n'
+        cat /etc/speech-dispatcher/speechd.conf
+    } > /etc/speech-dispatcher/speechd.conf.new
+    mv /etc/speech-dispatcher/speechd.conf.new /etc/speech-dispatcher/speechd.conf
+fi
+
+# Fenrir's sound icons take the same road, so they work without a sound server.
+sed -i 's/^driver = "pulse"$/driver = "alsa"/' \
+    /etc/fenrirscreenreader/settings/settings.toml 2>/dev/null || true
+
 # The console screen reader on tty1. It speaks from early boot, and it keeps
 # speaking when the desktop does not start.
 systemctl enable fenrirscreenreader
+
+# Fenrir asks for speech-dispatcherd, and that is the daemon that turns text
+# into sound. It is also the daemon Orca talks to in the desktop.
+systemctl enable speech-dispatcherd 2>/dev/null || true
 
 # The troubleshooting boot entry asks for this. It speaks with espeak-ng
 # alone, so it works even when Fenrir and the desktop both fail.

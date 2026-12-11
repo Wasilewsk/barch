@@ -220,6 +220,15 @@ systemctl enable systemd-timesyncd
 # Speech Dispatcher's socket is not enabled by any package, and a screen
 # reader without it says nothing.
 systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
+
+# The Arch package ships every AddModule line commented out. Without one,
+# speech-dispatcher has no synthesizer and every screen reader is silent.
+if ! grep -qE '^AddModule "espeak-ng"' /etc/speech-dispatcher/speechd.conf; then
+    { printf 'AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"\n'
+      printf 'DefaultModule espeak-ng\n'
+      cat /etc/speech-dispatcher/speechd.conf; } > /tmp/speechd.conf
+    mv /tmp/speechd.conf /etc/speech-dispatcher/speechd.conf
+fi
 CHROOT
 
 case "$BARCH_DESKTOP" in
