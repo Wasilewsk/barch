@@ -22,13 +22,13 @@ done
 loginctl enable-linger root 2>/dev/null || true
 export XDG_RUNTIME_DIR=/run/user/0
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/0/bus"
-systemctl --user enable --now pipewire.service pipewire-pulse.service wireplumber.service \
-    >/dev/null 2>&1 || true
-
-# Wait for the socket of the server, at most ten seconds.
+# The user manager of root may still be starting. Ask for the server again on
+# every turn of the loop, until its socket is there, at most fifteen seconds.
 i=0
-while [ "$i" -lt 20 ]; do
+while [ "$i" -lt 30 ]; do
     [ -S /run/user/0/pulse/native ] && break
+    systemctl --user enable --now pipewire.service pipewire-pulse.service wireplumber.service \
+        >/dev/null 2>&1 || true
     sleep 0.5
     i=$((i + 1))
 done
