@@ -7,6 +7,15 @@
 # screen reader with it. The console and Fenrir are the interface.
 set -Eeuo pipefail
 
+# The Stormux repository holds Fenrir. pacman checks the signature of its
+# database, so the key has to be in the live system's keyring as well. The
+# build adds it to the keyring mkarchiso copies; this adds it again, so a live
+# system built another way can still use the repository.
+if [ -f /usr/share/stormux/stormux_repo.pub ]; then
+    pacman-key --add /usr/share/stormux/stormux_repo.pub >/dev/null 2>&1 || true
+    pacman-key --lsign-key 52ADA49000F1FF0456F8AEEFB4CDE1CD56EF8E82 >/dev/null 2>&1 || true
+fi
+
 # From Stormux: systemd-firstboot asks questions on the console before anything
 # else runs. A blind user cannot read them, and the boot stops there.
 systemctl mask systemd-firstboot.service 2>/dev/null || true
@@ -85,6 +94,13 @@ systemctl enable barch-doctor.service
 # A known password on the consoles that do not log in by themselves, tty3 and
 # up. The live system has nothing to protect.
 echo 'root:barch' | chpasswd
+
+# The Stormux key, so the live system can install from the Stormux repository.
+install -d -m 755 /usr/share/stormux
+if [ -f /root/stormux_repo.pub ]; then
+    install -m 644 /root/stormux_repo.pub /usr/share/stormux/stormux_repo.pub
+    rm -f /root/stormux_repo.pub
+fi
 
 # The installer and the store, where the console looks for them.
 ln -sf /usr/share/barch/installer/barch-install /usr/local/bin/barch-install

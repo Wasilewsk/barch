@@ -19,6 +19,9 @@ file_permissions=(
   # The profile does not ship its own: a short one would remove the users that
   # the system needs, and systemd-sysusers would fail at boot.
   ["/root"]="0:0:750"
+  # The key of the Stormux repository, which holds Fenrir. customize_airootfs
+  # moves it to /usr/share/stormux and imports it.
+  ["/root/stormux_repo.pub"]="0:0:644"
   ["/root/customize_airootfs.sh"]="0:0:755"
   ["/root/.automated_script.sh"]="0:0:755"
   ["/usr/local/bin/barch-audio"]="0:0:755"

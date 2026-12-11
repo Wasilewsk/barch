@@ -38,6 +38,15 @@ chmod 755 "$share/installer/barch-install" \
 chmod 644 "$share/installer/packages"/*.txt "$share/installer/plan.example" \
           "$share/store/index.json"
 
+# The live system installs Fenrir from the Stormux repository, and pacman
+# checks the signature of that database. Add the key to this build keyring
+# first: mkarchiso copies this keyring into the new system, so the live system
+# can use the repository too.
+if [ -f "$profile/stormux_repo.pub" ]; then
+    pacman-key --add "$profile/stormux_repo.pub" >/dev/null 2>&1 || true
+    pacman-key --lsign-key 52ADA49000F1FF0456F8AEEFB4CDE1CD56EF8E82 >/dev/null 2>&1 || true
+fi
+
 install -d -m 755 "$profile/airootfs/root"
 chmod 755 "$profile/airootfs/root/customize_airootfs.sh"
 

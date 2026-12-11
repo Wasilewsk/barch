@@ -248,6 +248,16 @@ for repo in stormux barch; do
     esac >> "$MOUNT/etc/pacman.conf"
 done
 
+# The Stormux key, so the new system can use the repository pacman refuses
+# without it.
+if [ -f /usr/share/stormux/stormux_repo.pub ]; then
+    install -Dm644 /usr/share/stormux/stormux_repo.pub \
+        "$MOUNT/usr/share/stormux/stormux_repo.pub"
+elif [ -f "$HERE/stormux/stormux_repo.pub" ]; then
+    install -Dm644 "$HERE/stormux/stormux_repo.pub" \
+        "$MOUNT/usr/share/stormux/stormux_repo.pub"
+fi
+
 genfstab -U "$MOUNT" > "$MOUNT/etc/fstab"
 
 # --- files for the new system ---------------------------------------------
@@ -422,6 +432,10 @@ ENVIRONMENT
 
 pacman-key --init
 pacman-key --populate archlinux
+if [ -f /usr/share/stormux/stormux_repo.pub ]; then
+    pacman-key --add /usr/share/stormux/stormux_repo.pub >/dev/null 2>&1 || true
+    pacman-key --lsign-key 52ADA49000F1FF0456F8AEEFB4CDE1CD56EF8E82 >/dev/null 2>&1 || true
+fi
 
 useradd -m -G wheel,audio,video,network -s /bin/bash "$BARCH_USER"
 printf '%s:%s\n' "$BARCH_USER" "$BARCH_USER_PASSWORD" | chpasswd
