@@ -24,6 +24,7 @@ file_permissions=(
   ["/usr/local/bin/barch-installer"]="0:0:755"
   ["/usr/local/bin/barch-audio"]="0:0:755"
   ["/usr/local/bin/barch-announce"]="0:0:755"
+  ["/usr/local/bin/barch-say"]="0:0:755"
   ["/usr/share/barch/installer/barch-install"]="0:0:755"
   ["/usr/share/barch/installer/barch-installer.py"]="0:0:755"
   ["/usr/share/barch/store/barch-store.py"]="0:0:755"

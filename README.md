@@ -182,9 +182,10 @@ git push origin v0.1.0
 The workflow uses a privileged `archlinux` container, because mkarchiso mounts
 the new system and needs the loop devices. Each run takes about 20 minutes.
 
-The live system speaks from boot. Fenrir, the console screen reader, is on
-from early boot, so a blind user hears the system before the desktop is up.
-If the desktop starts, Orca takes over and the installer opens full screen.
+The live system speaks from boot. The first voice is a short sound test from
+`barch-announce`, spoken with `espeak-ng` alone. Then Fenrir, the console
+screen reader, speaks on tty1. If the desktop starts, Orca takes over and the
+installer opens full screen.
 
 Fenrir talks through speech-dispatcher, and speech-dispatcher talks straight
 to the sound card through ALSA. See [How the live system speaks](#how-the-live-system-speaks).
@@ -195,23 +196,29 @@ to the sound card through ALSA. See [How the live system speaks](#how-the-live-s
 | --- | --- | --- |
 | 1 | barch live system | Desktop, Orca, Fenrir, the installer |
 | 2 | barch live system with speech | The same, with `accessibility=on` |
-| 3 | text console, troubleshooting | No desktop and no Fenrir. The console speaks with `espeak-ng` alone |
+| 3 | text console, troubleshooting | No desktop and no Fenrir. Only the `espeak-ng` sound test speaks |
 | 4 | desktop without Fenrir | The desktop, but no Fenrir |
 
 Entry 3 is the one to use when the boot repeats the same text, or when you
-want to know whether the sound card works. It adds `systemd.unit=multi-user.target`,
-`barch.nofenrir` and `barch.announce`. It speaks a sound test about 20 seconds
-after the boot, and it logs in as root on tty1 with no password.
+want to know whether the sound card works. It adds `systemd.unit=multi-user.target`
+and `barch.nofenrir`, so no Fenrir and no desktop start. It logs in as root on
+tty1 with no password.
+
+The sound test speaks on every boot now, about 20 seconds after power on:
+"barch live system. Sound test." If no voice is heard on entry 1 but the test
+is heard on entry 3, sound works and the fault is above sound.
 
 ### When the live system says nothing
 
 1. Sound. In a virtual machine, turn the sound on: Settings, Audio, Enable
    Audio, and a controller such as Intel HD Audio. A machine with no sound
    card has no speech, with no screen reader.
-2. Boot entry 3. Listen for "barch live system is up. The text console is
-   ready. Sound works." If you hear it, sound works and the fault is above
-   sound: Fenrir, speech-dispatcher or the desktop.
-3. Fenrir speaks in the text console at any time: press Ctrl+Alt+F1.
+2. Listen at boot for the sound test: "barch live system. Sound test." It
+   needs only the sound card and `espeak-ng`. If you hear it, sound works and
+   the fault is above sound: Fenrir, speech-dispatcher or the desktop.
+3. If the test is not heard on entry 1, boot entry 3. It leaves out Fenrir and
+   the desktop, so only the test can speak.
+4. Fenrir speaks in the text console at any time: press Ctrl+Alt+F1.
 
 Fenrir key commands: Insert (or Caps Lock) with F1 reads the screen, Insert+
 Up and Insert+Down move by line, Insert+Q quits Fenrir, Insert+F2 passes the
@@ -231,6 +238,9 @@ Do this on boot entry 3, or on any boot after Ctrl+Alt+F2.
    this boot.
 6. Type `espeak-ng "test"`. This is `espeak-ng` alone, without
    speech-dispatcher. If you hear it, the sound card and `espeak-ng` work.
+7. Type `barch-say "test"`. This is speech-dispatcher with the exact socket
+   Fenrir uses. If `espeak-ng` is heard and `barch-say` is not, the fault is in
+   speech-dispatcher, not in sound.
 
 To send the log back, type:
 
@@ -247,9 +257,11 @@ Fenrir has `StartLimitBurst=3`. After three tries systemd stops it and leaves
 a console you can read. A boot that repeats the same text stops by itself.
 
 The live system has no display manager, so there is no login screen and no
-password field. The desktop starts on tty2 from a console login that needs no
-password, the same way the Stormux console starts. tty1 stays a text console
-with Fenrir: press Ctrl+Alt+F1.
+password field. tty2 starts at boot and logs in as root with no password, the
+same way the Stormux console starts; its login shell runs `startx`, so the
+desktop comes up by itself, with no typed command. tty1 stays a text console
+with Fenrir: press Ctrl+Alt+F1. If the desktop fails, tty2 stays a text console
+and Fenrir reads it, because there is no graphical screen to take it over.
 
 The root password is `barch`. It works on tty3 and up, for a console that
 does not log in by itself.
@@ -270,6 +282,14 @@ The chain is short, and every link is a file in this repository:
    live system is root on a text console, with no user session, so it has no
    PipeWire or PulseAudio server of its own. GRML and TalkingArch, the live
    systems that speak, also send `espeak` straight to ALSA.
+4. Server and client meet at one socket:
+   `SocketPath "/run/speech-dispatcher/speechd.sock"` in `speechd.conf`, a
+   `RuntimeDirectory=speech-dispatcher` in the daemon unit, and
+   `SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock` in the
+   Fenrir unit. Without the address Fenrir looks in the runtime directory of a
+   user session, finds nothing, and runs with no voice while the daemon runs
+   fine. `barch-say` uses the same address, so a test by hand tests the same
+   road.
 
 Fenrir's own sound icons use ALSA too (`driver = "alsa"`). Orca uses the same
 speech-dispatcher and the same module, so the desktop has the same three files

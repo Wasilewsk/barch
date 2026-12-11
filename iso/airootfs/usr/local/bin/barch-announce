@@ -1,15 +1,17 @@
 #!/bin/sh
-# Runs at the end of a troubleshooting boot. It speaks with espeak-ng alone:
-# no screen reader, no desktop and no speech-dispatcher. If you hear it, the
-# sound card works.
+# The first voice of the live system. It speaks with espeak-ng alone: no screen
+# reader, no speech-dispatcher and no sound server. If the user hears this, the
+# sound card works, and a later silence is the fault of the reader, not sound.
 #
+# It runs on every boot, before Fenrir, so the two voices never overlap.
 set -u
 
 speak() {
     espeak-ng -s 140 -v en "$*" 2>/dev/null || espeak "$*" 2>/dev/null || true
 }
 
+# Give the card and the mixer a moment. barch-audio-setup runs before this.
 sleep 2
-speak "barch live system is up. The text console is ready. Sound works."
+speak "barch live system. Sound test. The text console is ready."
 sleep 1
-speak "Type commands and press Enter. To see what failed, type: systemctl --failed."
+speak "Press control alt f 2 for the desktop. Press control alt f 1 to come back."

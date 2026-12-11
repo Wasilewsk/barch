@@ -1,0 +1,14 @@
+#!/bin/sh
+# Speak a line through the system speech-dispatcher of the live system.
+#
+# A plain spd-say looks in the runtime directory of a user session and finds
+# nothing, so it prints an error or says nothing. This wrapper names the socket
+# the daemon really uses, the same one Fenrir uses.
+#
+#   barch-say "hello"
+set -u
+
+SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock
+export SPEECHD_ADDRESS
+
+exec spd-say -w "$@"

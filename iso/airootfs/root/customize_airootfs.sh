@@ -50,28 +50,40 @@ systemctl enable barch-audio-setup.service
 # through PulseAudio unless the config says otherwise, and with no server to
 # talk to it is silent. GRML and TalkingArch, the live systems that speak, talk
 # to ALSA the same way. Fenrir's own sounds use ALSA too.
+#
+# The settings go at the end of the file. Speech Dispatcher reads the file in
+# order and keeps the last value of each setting, so an added line is only
+# safe at the end.
 if ! grep -q 'barch: speak through ALSA' /etc/speech-dispatcher/speechd.conf; then
     {
+        printf '\n'
         printf '# barch: speak through ALSA\n'
         printf '# No sound server on the live system. This is the line that makes\n'
         printf '# the console talk.\n'
         printf 'AudioOutputMethod "alsa"\n'
         printf 'AudioALSADevice "default"\n'
+        # One fixed socket, in a directory systemd makes for the daemon. Left
+        # to itself, the daemon looks in the runtime directory of a user
+        # session, and Fenrir looks somewhere else. Then Fenrir runs, but it
+        # has no voice. The Fenrir unit carries the same address.
+        printf 'CommunicationMethod "unix_socket"\n'
+        printf 'SocketPath "/run/speech-dispatcher/speechd.sock"\n'
         # The Arch package ships no AddModule line, so name the one module that
         # is installed with espeak-ng, the synthesizer every barch image carries.
         if ! grep -qE '^AddModule "espeak-ng"' /etc/speech-dispatcher/speechd.conf; then
             printf 'AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"\n'
         fi
         printf 'DefaultModule espeak-ng\n'
-        printf '\n'
-        cat /etc/speech-dispatcher/speechd.conf
-    } > /etc/speech-dispatcher/speechd.conf.new
-    mv /etc/speech-dispatcher/speechd.conf.new /etc/speech-dispatcher/speechd.conf
+    } >> /etc/speech-dispatcher/speechd.conf
 fi
 
 # Fenrir's sound icons take the same road, so they work without a sound server.
 sed -i 's/^driver = "pulse"$/driver = "alsa"/' \
     /etc/fenrirscreenreader/settings/settings.toml 2>/dev/null || true
+
+# Fenrir reads the keyboard through /dev/uinput when it starts. The device
+# exists only when the kernel module is loaded, so it is loaded at every boot.
+printf 'uinput\n' > /etc/modules-load.d/uinput.conf
 
 # The console screen reader on tty1. It speaks from early boot, and it keeps
 # speaking when the desktop does not start.
@@ -81,20 +93,24 @@ systemctl enable fenrirscreenreader
 # into sound. It is also the daemon Orca talks to in the desktop.
 systemctl enable speech-dispatcherd 2>/dev/null || true
 
-# The troubleshooting boot entry asks for this. It speaks with espeak-ng
-# alone, so it works even when Fenrir and the desktop both fail.
+# A short sound test at every boot, spoken with espeak-ng alone. Fenrir needs
+# a daemon and the desktop needs more; this needs only the sound card. It runs
+# before Fenrir, so a working card is heard even when Fenrir fails.
 systemctl enable barch-announce.service
 
-# Orca in the desktop is a user program, and it talks through the user socket
-# of speech-dispatcher. No package enables that socket.
-systemctl --global enable speech-dispatcher.socket 2>/dev/null || true
+# The desktop reader in the live system is a root program too, so it uses the
+# same system daemon and the same socket. A second, user daemon would want the
+# same path, fail, and leave Orca without a voice. Nothing to enable here.
 
 # A known password for the consoles that do not log in by themselves, tty3
 # and up. The live system has nothing to protect.
 echo 'root:barch' | chpasswd
 
 # The live desktop starts on tty2, from the console login. There is no
-# password on tty2, the same way Stormux logs in.
+# password on tty2, the same way Stormux logs in. tty2 must start at boot:
+# without this line the console on tty2 never runs, no login shell starts, and
+# the desktop waits until someone types startx by hand.
+systemctl enable getty@tty2.service
 cat > /root/.bash_profile <<'PROFILE'
 # The live desktop runs on tty2, where the console logs in as root.
 # tty1 stays a plain console with Fenrir, so a blind user always has a voice.

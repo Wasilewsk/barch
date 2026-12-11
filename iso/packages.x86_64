@@ -38,6 +38,7 @@ pipewire
 pipewire-pulse
 wireplumber
 alsa-utils
+kbd
 pavucontrol
 
 # Fenrir, the console screen reader. It is bundled, not a choice: a blind

@@ -1,11 +1,11 @@
 [Unit]
-Description=barch: say that the text console is ready
+Description=barch: sound test on the console
 Documentation=https://github.com/Wasilewsk/barch
 After=barch-audio-setup.service sound.target
 Wants=barch-audio-setup.service
-# Only the troubleshooting boot entry asks for this, so a normal boot
-# stays quiet.
-ConditionKernelCommandLine=barch.announce
+# Speak before Fenrir, so the two voices never overlap. If Fenrir then stays
+# quiet, the test has already shown that the sound card works.
+Before=fenrirscreenreader.service
 
 [Service]
 Type=oneshot
