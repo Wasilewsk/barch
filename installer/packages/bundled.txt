@@ -9,6 +9,7 @@ alsa-utils
 sox
 espeak-ng
 speech-dispatcher
+espeakup
 unzip
 7zip
 less

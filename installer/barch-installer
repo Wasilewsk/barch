@@ -24,16 +24,53 @@ die() { printf 'barch-installer: %s\n' "$*" >&2; exit 1; }
 command -v dialog >/dev/null || die "dialog is not installed."
 [ "$(id -u)" -eq 0 ] || die "run the installer as root."
 
+# --- voice -----------------------------------------------------------------
+
+# The installer has a voice of its own. A silent screen reader must never leave
+# a blind user in front of a question about erasing a disk, so every screen is
+# spoken here as well as drawn.
+VOICE=espeak
+
+speak() {
+    [ -n "${1:-}" ] || return 0
+    if [ "$VOICE" = speechd ]; then
+        SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock \
+            spd-say -r 10 "$*" >/dev/null 2>&1 &
+    elif command -v espeak-ng >/dev/null 2>&1; then
+        espeak-ng -s 150 -v en "$*" >/dev/null 2>&1 &
+    fi
+}
+
+start_voice() {
+    if command -v spd-say >/dev/null 2>&1 &&
+        SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock \
+            timeout 25 spd-say -w -r 10 "barch installer. The installer talks." >/dev/null 2>&1; then
+        VOICE=speechd
+        return 0
+    fi
+
+    VOICE=espeak
+    speak "barch installer. The installer talks."
+
+    # speech-dispatcher says nothing, so Fenrir says nothing. Give the console
+    # the kernel reader, so the screen can be read with the keyboard too.
+    if [ -x /usr/local/bin/barch-voice ]; then
+        /usr/local/bin/barch-voice --now >/dev/null 2>&1 || true
+    fi
+}
+
 # --- small wrappers --------------------------------------------------------
 
 # The answer comes back on stdout, and dialog draws on the terminal.
 ask() { dialog --backtitle "$BACKTITLE" "$@" 3>&1 1>&2 2>&3; }
 
 info() {
+    speak "${2:-}"
     dialog --backtitle "$BACKTITLE" --title "$1" --msgbox "$2" 0 0
 }
 
 fail() {
+    speak "$1"
     dialog --backtitle "$BACKTITLE" --title "Stopped" --msgbox "$1" 0 0
     exit 1
 }
@@ -57,6 +94,7 @@ timezone_default() {
 
 main_menu() {
     while true; do
+        speak "Main menu. Choose a step, or start the install. Use the arrow keys and Enter."
         choice=$(ask --title "barch" --cancel-label "Quit" --menu \
             "Every part of barch is a choice. Choose a step, or start the install." \
             18 72 6 \
@@ -81,21 +119,25 @@ ask_disk() {
     mapfile -t entries < <(disk_entries)
     [ ${#entries[@]} -gt 0 ] || fail "No disk found. Add a disk, then start the installer again."
 
+    speak "Choose the disk. Everything on the disk you choose is erased."
     DISK=$(ask --title "Disk" --cancel-label "Back" --menu \
         "Which disk should barch use? Everything on it is erased." \
         20 78 8 "${entries[@]}") || return 0
 
+    speak "Choose the partition layout. One partition keeps the system and your files together. Two partitions put your files on their own partition."
     layout=$(ask --title "Partition layout" --cancel-label "Back" --menu \
         "How should the disk be split?" 0 72 0 \
         "single" "One partition: the system and your files together" \
         "separate_home" "Two partitions: the system, then your files") || return 0
     LAYOUT=$layout
 
+    speak "barch will erase everything on $DISK. If you do not want this, choose No."
     dialog --backtitle "$BACKTITLE" --title "Erase $DISK" --defaultno --yesno \
         "barch will erase everything on $DISK.
 
 Type the word ERASE on the next screen to continue." 0 0 || return 0
 
+    speak "Type ERASE in capital letters, then press Enter."
     answer=$(ask --title "Erase $DISK" --inputbox "Type ERASE in capital letters:" 0 60) || return 0
     if [ "$answer" != "ERASE" ]; then
         DISK=""
@@ -104,17 +146,20 @@ Type the word ERASE on the next screen to continue." 0 0 || return 0
 }
 
 ask_names() {
+    speak "Type the name of this computer. Letters, numbers and hyphens."
     HOSTNAME=$(ask --title "Host name" --inputbox \
         "The name of this computer. Letters, numbers and hyphens." 0 60 "${HOSTNAME:-barch}") || return 0
     case "$HOSTNAME" in
         ''|*[!A-Za-z0-9-]*) HOSTNAME=""; info "Host name" "That name has a character barch cannot use." ; return 0 ;;
     esac
 
+    speak "Type your time zone, for example Europe slash Berlin."
     TIMEZONE=$(ask --title "Time zone" --inputbox \
         "Your time zone, for example Europe/Berlin or America/New_York." 0 60 "$(timezone_default)") || return 0
 }
 
 ask_users() {
+    speak "Type the name you log in with. Small letters."
     USER_NAME=$(ask --title "User name" --inputbox \
         "The name you log in with. Small letters, numbers, and - or _." 0 60 "${USER_NAME:-user}") || return 0
     case "$USER_NAME" in
@@ -124,8 +169,10 @@ ask_users() {
 
     local one two
     while true; do
+        speak "Type the password for $USER_NAME. It is not read out."
         one=$(ask --title "Password" --insecure --passwordbox \
             "The password for $USER_NAME:" 0 60) || return 0
+        speak "Type the same password again."
         two=$(ask --title "Password" --insecure --passwordbox \
             "The same password again:" 0 60) || return 0
         if [ -n "$one" ] && [ "$one" = "$two" ]; then USER_PASSWORD=$one; break; fi
@@ -133,8 +180,10 @@ ask_users() {
     done
 
     while true; do
+        speak "Type the password for root, the administrator."
         one=$(ask --title "Root password" --insecure --passwordbox \
             "The password for root, the administrator:" 0 60) || return 0
+        speak "Type the same password again."
         two=$(ask --title "Root password" --insecure --passwordbox \
             "The same password again:" 0 60) || return 0
         if [ -n "$one" ] && [ "$one" = "$two" ]; then ROOT_PASSWORD=$one; break; fi
@@ -144,6 +193,7 @@ ask_users() {
 
 ask_extras() {
     local picked
+    speak "Choose the extra programs. The arrow keys move, Space marks a line, Enter keeps the marks."
     picked=$(ask --title "Extra programs" --checklist \
         "Each line is a choice. Space marks a line, Enter keeps the marks." \
         20 78 6 \
@@ -176,6 +226,7 @@ ask_summary() {
         "$DISK" "$LAYOUT" "$HOSTNAME" "$TIMEZONE" "$USER_NAME" \
         "${AUR:-no}" "${TEAMTALK:-no}" "${STORE:-no}" "${SSH:-no}")
 
+    speak "These are your choices. Disk $DISK. User $USER_NAME. Choose Yes to start the install."
     dialog --backtitle "$BACKTITLE" --title "Your choices" --yesno \
         "$text
 
@@ -203,6 +254,7 @@ install_now() {
         printf 'BARCH_SSH=%q\n' "$SSH"
     } > "$PLAN"
     : > "$LOG"
+    speak "The install starts now. This takes several minutes. The screen shows the work."
 
     # dialog reads the engine output and draws it in a box with a progress
     # line. The status of the engine is the first member of PIPESTATUS.
@@ -214,6 +266,7 @@ install_now() {
     rm -f "$PLAN"
 
     if [ "$status" -eq 0 ]; then
+        speak "The install is complete. Take out the live medium and restart the computer."
         if dialog --backtitle "$BACKTITLE" --title "Done" --yesno \
             "barch is installed on $DISK.
 
@@ -225,6 +278,7 @@ Restart now?" 0 0; then
         exit 0
     fi
 
+    speak "The install stopped. The log shows why."
     dialog --backtitle "$BACKTITLE" --title "The install stopped" --textbox "$LOG" 22 78 || true
     fail "The install did not finish. The log above says why. It is also in $LOG."
 }
@@ -242,6 +296,8 @@ AUR=no
 TEAMTALK=no
 STORE=no
 SSH=no
+
+start_voice
 
 info "Welcome to barch" "barch is a Linux system for blind users. It speaks from the start with Fenrir, the console screen reader.
 

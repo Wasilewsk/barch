@@ -30,6 +30,10 @@ python
 
 # Sound and speech on the console.
 espeak-ng
+# speakup is in the kernel, and espeakup connects it to espeak-ng. That pair
+# needs no speech daemon and no socket, so it talks when the Fenrir chain does
+# not. barch-voice starts it only when Fenrir is silent.
+espeakup
 speech-dispatcher
 pipewire
 pipewire-pulse

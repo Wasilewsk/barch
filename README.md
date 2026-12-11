@@ -36,11 +36,28 @@ The live system is a text console:
    alone, about 20 seconds after power on.
 2. Fenrir starts on tty1, logs in as root with no password, and reads the
    console.
-3. `barch-doctor` speaks a check report 25 seconds after boot: whether the
-   talking server and the console reader run, the reader error if it failed,
-   and how to start the installer.
+3. `barch-doctor` runs the voice test and then speaks a check report about 25
+   seconds after boot.
 
 Type `barch-installer` and press Enter to install.
+
+### The voice test, and the second reader
+
+Fenrir talks through speech-dispatcher, and that chain has four parts: the
+sound card, the daemon, the socket and Fenrir. If one part is missing, the
+console is silent.
+
+So 20 seconds after boot, `barch-voice` asks speech-dispatcher to say "Fenrir
+is talking." If the user hears that sentence, the chain works.
+
+If nobody hears it, the script restarts the daemon and the reader once, and
+tests again. If it is still silent, it stops Fenrir and starts the kernel
+reader instead: **speakup** with `espeakup`. That reader needs no daemon and
+no socket, so it talks when the rest does not. It says out loud: "Fenrir is
+silent. The built-in console reader is on now."
+
+speakup keys: Insert+Enter reads the screen, the arrow keys move by line, and
+the number pad does the same.
 
 ### The boot menu
 
@@ -96,12 +113,19 @@ A copy of the Stormux installer is in `installer/stormux/install-stormux`, so
 the two can be compared. barch's version asks nothing: it reads a plan file.
 
 The interface is `dialog`: full-screen text windows with menus, check lists,
-text fields and a progress box. Fenrir reads every line. There is no GTK
-window, because there is no desktop to draw one.
+text fields and a progress box. There is no GTK window, because there is no
+desktop to draw one.
+
+**The installer speaks every screen itself.** It does not trust the reader to
+do it. At the start it asks speech-dispatcher to say one sentence. If that
+works, every screen is also spoken through speech-dispatcher, in the same
+voice as Fenrir. If it does not work, the installer speaks with `espeak-ng`
+and starts the kernel reader, so the console can be read with the keyboard
+too. A user who is about to erase a disk always hears the question.
 
 | File | What it does |
 | --- | --- |
-| `installer/barch-installer` | The full-screen interface. Asks the questions, writes the plan. |
+| `installer/barch-installer` | The full-screen interface. Asks the questions, speaks them, writes the plan. |
 | `installer/barch-install` | The engine. Reads the plan, changes the disk, installs. |
 | `installer/plan.example` | An example plan. |
 | `installer/packages/*.txt` | The package lists. |

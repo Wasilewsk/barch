@@ -1,0 +1,61 @@
+#!/bin/sh
+# Keep the console talking.
+#
+# Fenrir is the reader, and it talks through speech-dispatcher. That chain has
+# four parts: the sound card, the daemon, the socket and Fenrir. If any part is
+# missing, the console is silent, and a silent console is no use to a blind
+# user who is about to erase a disk.
+#
+# So this script tests the chain out loud. If it works, the user hears "Fenrir
+# is talking." If it does not, the script gives the console the kernel reader
+# instead: speakup with espeak-ng. speakup needs no daemon and no socket, so it
+# talks when the rest does not.
+#
+# Run by hand: barch-voice --now
+set -u
+
+DELAY=${BARCH_VOICE_DELAY:-25}
+[ "${1:-}" = "--now" ] && DELAY=0
+
+say() { espeak-ng -s 150 -v en "$*" >/dev/null 2>&1 || true; }
+
+chain_speaks() {
+    command -v spd-say >/dev/null 2>&1 || return 1
+    SPEECHD_ADDRESS=unix_socket:/run/speech-dispatcher/speechd.sock \
+        timeout 25 spd-say -w -r 20 "$1" >/dev/null 2>&1
+}
+
+start_speakup() {
+    modprobe speakup_soft 2>/dev/null || true
+    systemctl reset-failed espeakup.service >/dev/null 2>&1 || true
+    systemctl start espeakup.service >/dev/null 2>&1 || true
+    sleep 3
+}
+
+# Let the boot settle: the card, the mixer, the daemon and the reader.
+[ "$DELAY" -gt 0 ] && sleep "$DELAY"
+
+if chain_speaks "Fenrir is talking."; then
+    exit 0
+fi
+
+# One repair of the chain, in case a part started before the sound card.
+systemctl restart speech-dispatcherd >/dev/null 2>&1 || true
+sleep 2
+systemctl restart fenrirscreenreader >/dev/null 2>&1 || true
+sleep 5
+
+if chain_speaks "Fenrir is talking now."; then
+    exit 0
+fi
+
+# The chain stays broken. Fenrir speaks nothing, so it does not stand in the
+# way of the kernel reader.
+systemctl stop fenrirscreenreader >/dev/null 2>&1 || true
+start_speakup
+
+if systemctl is-active --quiet espeakup.service; then
+    say "Fenrir is silent. The built-in console reader is on now. It reads this screen."
+else
+    say "No console reader started. Run barch voice by hand to try again."
+fi

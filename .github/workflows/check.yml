@@ -56,6 +56,26 @@ jobs:
             test "$count" -gt 0
           done
 
+      - name: The installer speaks
+        run: |
+          for word in 'spd-say' 'espeak-ng' 'start_voice' 'speak '; do
+            grep -q "$word" installer/barch-installer \
+              || { echo "::error::the installer does not speak: no $word"; exit 1; }
+          done
+          grep -q '/usr/local/bin/barch-voice' installer/barch-installer \
+            || { echo "::error::the installer does not start the fallback reader"; exit 1; }
+
+      - name: The live system has a reader that does not need a daemon
+        run: |
+          test -x iso/airootfs/usr/local/bin/barch-voice \
+            || { echo "::error::missing barch-voice"; exit 1; }
+          grep -qx 'espeakup' iso/packages.x86_64 \
+            || { echo "::error::espeakup is not on the live system"; exit 1; }
+          grep -q 'speakup' iso/airootfs/usr/local/bin/barch-voice \
+            || { echo "::error::barch-voice does not use speakup"; exit 1; }
+          grep -q 'espeakup' installer/packages/bundled.txt \
+            || { echo "::error::the new system does not get espeakup"; exit 1; }
+
       - name: The installer is the console one
         run: |
           for file in installer/barch-install installer/barch-installer; do

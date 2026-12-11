@@ -323,6 +323,27 @@ RuntimeDirectoryMode=0755
 Restart=on-failure
 UNIT
 
+# The voice test of the new system: Fenrir first, the kernel reader when Fenrir
+# says nothing.
+if [ -f /usr/local/bin/barch-voice ]; then
+    install -m 755 /usr/local/bin/barch-voice "$MOUNT/usr/local/bin/barch-voice"
+fi
+cat > "$MOUNT/etc/systemd/system/barch-voice.service" <<'UNIT'
+[Unit]
+Description=barch: make sure the console talks
+After=barch-audio-setup.service sound.target speech-dispatcherd.service fenrirscreenreader.service
+Wants=barch-audio-setup.service speech-dispatcherd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-voice
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 cat > "$MOUNT/etc/systemd/system/fenrirscreenreader.service.d/10-barch.conf" <<'UNIT'
 [Unit]
 After=barch-audio-setup.service speech-dispatcherd.service
@@ -457,6 +478,9 @@ systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.serv
 systemctl enable barch-audio-setup.service
 systemctl enable speech-dispatcherd.service 2>/dev/null || true
 systemctl enable fenrirscreenreader.service
+if [ -f /usr/local/bin/barch-voice ]; then
+    systemctl enable barch-voice.service
+fi
 
 if [ "$BARCH_SSH" = yes ]; then
     systemctl enable sshd.service
@@ -471,6 +495,8 @@ rm -f /root/speechd-barch.conf
 
 # Fenrir reads the keyboard through /dev/uinput, which needs its module.
 printf 'uinput\n' > /etc/modules-load.d/uinput.conf
+# The kernel reader, used when Fenrir does not talk.
+printf 'speakup_soft\n' > /etc/modules-load.d/speakup.conf
 
 # No login screen, no password field: the console is the system.
 systemctl set-default multi-user.target

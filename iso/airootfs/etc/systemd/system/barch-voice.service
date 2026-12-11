@@ -1,0 +1,18 @@
+[Unit]
+Description=barch: make sure the console talks
+Documentation=https://github.com/Wasilewsk/barch
+# The test runs after the reader and the sound test, so the voices do not
+# fight, and after the network is not needed at all.
+After=barch-audio-setup.service sound.target speech-dispatcherd.service fenrirscreenreader.service barch-announce.service
+Wants=barch-audio-setup.service speech-dispatcherd.service
+# Fenrir is not wanted here on the troubleshooting entry.
+ConditionKernelCommandLine=!barch.nofenrir
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/barch-voice
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

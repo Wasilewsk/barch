@@ -79,6 +79,11 @@ sed -i 's/^driver = "pulse"$/driver = "alsa"/' \
 # the module is loaded, so it is loaded at every boot.
 printf 'uinput\n' > /etc/modules-load.d/uinput.conf
 
+# speakup_soft is the kernel side of the fallback reader. Loaded at boot, so
+# barch-voice has only to start espeakup.
+printf 'speakup_soft\n' > /etc/modules-load.d/speakup.conf
+systemctl disable espeakup.service 2>/dev/null || true
+
 systemctl enable fenrirscreenreader
 systemctl enable speech-dispatcherd 2>/dev/null || true
 
@@ -86,9 +91,15 @@ systemctl enable speech-dispatcherd 2>/dev/null || true
 # the sound card, so a working card is heard even when Fenrir fails.
 systemctl enable barch-announce.service
 
-# A spoken check report 25 seconds after boot: it says what runs, restarts a
-# part that failed, speaks the reader error, and says how to start the
-# installer.
+# A spoken check report 25 seconds after boot. It runs the voice test first:
+# speech-dispatcher says a sentence, so the user hears a reader that really
+# talks. When it stays silent, the console gets the kernel reader (speakup and
+# espeak-ng) instead, and the user still has a voice. The report then says what
+# runs, speaks the reader error, and says how to start the installer.
+#
+# The installed system has its own barch-voice.service, written by the
+# installer. On the live system the report calls the same script, so the two
+# voices never overlap.
 systemctl enable barch-doctor.service
 
 # A known password on the consoles that do not log in by themselves, tty3 and
